@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Checkbox, Dialog, Input, InputNumber, MessagePlugin, Radio, Switch, Textarea } from 'tdesign-react';
+import { Checkbox, Drawer, Input, InputNumber, MessagePlugin, Radio, Switch, Textarea } from 'tdesign-react';
 import {
   createRule,
   defaultRuleSpec,
@@ -91,17 +91,18 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
   };
 
   return (
-    <Dialog
+    <Drawer
       header={t(isEdit ? '编辑转发规则' : '添加转发规则')}
       visible={visible}
-      width={custom ? 640 : 560}
+      size={custom ? '680px' : '600px'}
       confirmBtn={{ content: t(isEdit ? '保存' : '添加'), loading: submitting }}
       cancelBtn={t('取消')}
       onConfirm={handleSubmit}
       onClose={onClose}
+      closeOnOverlayClick
       destroyOnClose
     >
-      <div style={{ maxHeight: '70vh', overflowY: 'auto', paddingRight: 8 }}>
+      <div style={{ paddingRight: 8 }}>
         <Field label={t('规则名称')}>
           <Input value={spec.name} placeholder={t('可留空')} onChange={(value) => patch({ name: value })} />
         </Field>
@@ -218,7 +219,7 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
           </>
         )}
       </div>
-    </Dialog>
+    </Drawer>
   );
 }
 

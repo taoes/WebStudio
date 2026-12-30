@@ -42,10 +42,9 @@
   color: var(--td-text-color-primary);
 }
 
-/* 任务编辑弹窗：内容较长时在弹窗内滚动，保证标题与按钮始终可见。 */
-.dialog {
-  :global(.t-dialog__body) {
-    max-height: 78vh;
+/* 任务编辑抽屉：内容较长时在抽屉内滚动，保证标题与底部按钮始终可见。 */
+.drawer {
+  :global(.t-drawer__body) {
     overflow-y: auto;
   }
 }

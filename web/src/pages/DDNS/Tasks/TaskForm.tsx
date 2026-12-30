@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Button,
-  Dialog,
+  Drawer,
   Input,
   InputNumber,
   MessagePlugin,
@@ -168,18 +168,18 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
   const rows: IRecordRow[] = spec.records.map((record, index) => ({ ...record, key: index }));
 
   return (
-    <Dialog
+    <Drawer
       header={isEdit ? t('修改 DDNS 任务') : t('DDNS 任务添加')}
       visible={visible}
-      width={780}
-      top="3vh"
+      size='720px'
       onClose={onClose}
       onCancel={onClose}
       confirmBtn={{ content: isEdit ? t('修改任务') : t('添加任务'), theme: 'primary', loading: submitting }}
       onConfirm={handleSubmit}
       cancelBtn={t('取消')}
+      closeOnOverlayClick
       destroyOnClose
-      className={Style.dialog}
+      className={Style.drawer}
     >
       <div className={Style.body}>
          <Section title={t('任务配置')}>
@@ -395,7 +395,7 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
           onConfirm={(record) => saveRecord(editingRecord.index, record)}
         />
       )}
-    </Dialog>
+    </Drawer>
   );
 }
 
