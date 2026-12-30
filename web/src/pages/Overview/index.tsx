@@ -179,7 +179,7 @@ export default memo(() => {
         })}
       </div>
 
-      <div className={Style.halfRow}>
+      
       <Card headerBordered title={t('系统资源')}>
         <div className={Style.statRow}>
           <Stat label={t('系统CPU使用率')} value={formatPercent(latest?.cpu_system ?? 0)} unit="%" />
@@ -202,7 +202,7 @@ export default memo(() => {
         </div>
         <TrendChart times={times} series={netSeries(samples)} yFormat={(v) => `${v.toFixed(2)} Mbps`} />
       </Card>
-      </div>
+
 
       <Card headerBordered title={t('服务信息')}>
         <div className={Style.infoGrid}>
