@@ -10,7 +10,8 @@
 .DS_Store
 
 # 运行时配置目录（含管理员密码哈希与 JWT 密钥，禁止提交）
-config/
+# 只匹配仓库根下的 config/，不能写成 config/，否则会误伤源码目录 server/src/config/
+/config/
 **/config/webstudio/
 
 # 运行时数据目录（默认 ./data/config、./data/log，含密码哈希与日志，禁止提交）
