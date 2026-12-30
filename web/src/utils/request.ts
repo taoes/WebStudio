@@ -1,0 +1,85 @@
+import axios from 'axios';
+import { LOGIN_PATH, clearToken, getToken } from './auth';
+
+/**
+ * 与 WebStudio 服务端的接口约定：返回 JSON，`ret === 0` 表示成功，否则 `msg` 为错误信息。
+ * 例如：{ "ret": 0, ... } 或 { "ret": 401, "msg": "用户名或密码错误" }
+ */
+const SUCCESS_RET = 0;
+const TIMEOUT = 10000;
+
+/**
+ * 与后端通信的 axios 实例。
+ * baseURL 为空，直接请求同源的 /api/*；开发环境由 vite.config.js 的 proxy 转发。
+ */
+export const instance = axios.create({
+  baseURL: '',
+  timeout: TIMEOUT,
+  withCredentials: true,
+});
+
+// 每个请求自动带上登录 token；未登录时不带请求头。
+instance.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+instance.interceptors.response.use(
+  (response) => {
+    const { data } = response;
+    if (data && typeof data === 'object' && 'ret' in data) {
+      if (data.ret === SUCCESS_RET) {
+        return data;
+      }
+      // 业务错误：把后端 msg 抛给调用方统一处理
+      return Promise.reject(new Error(data.msg || '请求失败'));
+    }
+    // 非约定格式（如纯文本接口）原样返回
+    return data;
+  },
+  (error) => {
+    const status = error?.response?.status;
+    const msg = error?.response?.data?.msg || error?.message || '网络请求失败';
+    // 401 表示未登录或登录已失效：清除本地登录态并回到登录页。
+    // 在登录页本身时不跳转，避免登录失败（同样是 401）时页面刷新。
+    if (status === 401 && window.location.pathname !== LOGIN_PATH) {
+      clearToken();
+      window.location.assign(LOGIN_PATH);
+    }
+    return Promise.reject(new Error(msg));
+  },
+);
+
+/**
+ * 发起 POST 请求并返回业务数据。
+ * 响应拦截器已剥离外层，这里只做类型标注。
+ */
+export async function post<T>(url: string, data?: unknown): Promise<T> {
+  return (await instance.post(url, data)) as unknown as T;
+}
+
+/**
+ * 发起 GET 请求并返回业务数据。
+ */
+export async function get<T>(url: string): Promise<T> {
+  return (await instance.get(url)) as unknown as T;
+}
+
+/**
+ * 发起 PUT 请求并返回业务数据。
+ */
+export async function put<T>(url: string, data?: unknown): Promise<T> {
+  return (await instance.put(url, data)) as unknown as T;
+}
+
+/**
+ * 发起 DELETE 请求并返回业务数据。
+ */
+export async function del<T>(url: string): Promise<T> {
+  return (await instance.delete(url)) as unknown as T;
+}
+
+export default instance;

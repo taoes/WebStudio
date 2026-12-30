@@ -1,0 +1,301 @@
+//! 路由装配：把 `/api` 接口与前端 SPA 静态资源组合成一个 Router。
+
+use std::path::Path;
+
+use axum::Router;
+use axum::routing::{any, get, post, put};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+
+use crate::api::{self, AppState};
+
+/// 构建应用路由。
+///
+/// - `/api/health` 无需登录；`/api/auth/*` 为登录、登出与当前用户接口。
+/// - 其他未知 `/api/*` 返回 JSON 404。
+/// - 其余路径由 `web_dir` 下的前端构建产物提供；找不到文件时回退到 `index.html`，
+///   以支持前端 history 路由刷新。
+pub fn build_router(web_dir: &Path, state: AppState) -> Router {
+    // 回退文件：SPA 入口。目录不存在时请求会得到 404，启动时由 main 打印提示。
+    let index = ServeFile::new(web_dir.join("index.html"));
+    // 注意用 fallback 而不是 not_found_service：SPA 回退需要保持 200 状态码。
+    let static_files = ServeDir::new(web_dir).fallback(index);
+
+    Router::new()
+        .route("/api/health", get(api::health))
+        .route("/api/auth/login", post(api::auth::login))
+        .route("/api/auth/logout", post(api::auth::logout))
+        .route("/api/auth/me", get(api::auth::me))
+        .route("/api/auth/password", post(api::auth::change_password))
+        // 端口转发接口，均需登录；各处理函数内部自行校验 token。
+        .route(
+            "/api/portforward/settings",
+            get(api::portforward::get_settings).put(api::portforward::put_settings),
+        )
+        .route(
+            "/api/portforward/rules",
+            get(api::portforward::list_rules).post(api::portforward::create_rule),
+        )
+        .route(
+            "/api/portforward/rules/{id}",
+            put(api::portforward::update_rule).delete(api::portforward::delete_rule),
+        )
+        .route("/api/portforward/rules/{id}/enabled", post(api::portforward::set_rule_enabled))
+        .route("/api/portforward/rules/{id}/logs", get(api::portforward::rule_logs))
+        // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
+        .route("/api/{*rest}", any(api::not_found))
+        .with_state(state)
+        .fallback_service(static_files)
+        .layer(TraceLayer::new_for_http())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    use crate::auth::AuthService;
+    use crate::config::ConfigStore;
+
+    /// 临时目录：同时作为前端目录与配置目录，测试结束后删除。
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("webstudio-app-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("创建临时目录");
+            std::fs::write(dir.join("index.html"), "<html>SPA</html>").expect("写入 index.html");
+            std::fs::write(dir.join("app.js"), "console.log(1)").expect("写入静态文件");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// 构造测试用应用：配置目录为临时目录，并已初始化默认账号。
+    fn test_app(tag: &str) -> (TempDir, Router) {
+        let dir = TempDir::new(tag);
+        let auth = AuthService::new(ConfigStore::new(&dir.0));
+        auth.ensure_initialized().expect("初始化授权");
+        let portforward = crate::portforward::PortForwardManager::load(ConfigStore::new(&dir.0))
+            .expect("加载端口转发配置");
+        let state = AppState {
+            auth: Arc::new(auth),
+            portforward: Arc::new(portforward),
+        };
+        let app = build_router(&dir.0, state);
+        (dir, app)
+    }
+
+    /// 发送请求并返回 (状态码, 响应体文本)。
+    async fn send(app: &Router, request: Request<Body>) -> (StatusCode, String) {
+        let resp = app.clone().oneshot(request).await.expect("请求应当成功返回");
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.expect("读取响应体");
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn get_request(path: &str, token: Option<&str>) -> Request<Body> {
+        let mut builder = Request::get(path);
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder.body(Body::empty()).unwrap()
+    }
+
+    fn post_login(username: &str, password: &str) -> Request<Body> {
+        let body = serde_json::json!({ "username": username, "password": password }).to_string();
+        Request::post("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn post_logout(token: &str) -> Request<Body> {
+        Request::post("/api/auth/logout")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    /// 登录并取出 token。
+    async fn login_token(app: &Router, username: &str, password: &str) -> String {
+        let (status, body) = send(app, post_login(username, password)).await;
+        assert_eq!(status, StatusCode::OK, "登录应成功: {body}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        json["token"].as_str().expect("响应应包含 token").to_string()
+    }
+
+    #[tokio::test]
+    async fn 健康检查返回_ok() {
+        let (_dir, app) = test_app("health");
+        let (status, body) = send(&app, get_request("/api/health", None)).await;
+        assert_eq!(status, StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["ret"], 0);
+        assert_eq!(json["status"], "ok");
+    }
+
+    #[tokio::test]
+    async fn 未知接口返回_json_404而不是_spa() {
+        let (_dir, app) = test_app("api404");
+        let (status, body) = send(&app, get_request("/api/no-such-thing", None)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body.contains("\"ret\":404"), "响应应为 JSON 错误: {body}");
+        assert!(!body.contains("SPA"), "未知 API 不应回退到 index.html");
+    }
+
+    #[tokio::test]
+    async fn 静态文件原样返回() {
+        let (_dir, app) = test_app("static");
+        let (status, body) = send(&app, get_request("/app.js", None)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "console.log(1)");
+    }
+
+    #[tokio::test]
+    async fn 前端路由回退到_index_html() {
+        let (_dir, app) = test_app("spa");
+        let (status, body) = send(&app, get_request("/login", None)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "<html>SPA</html>");
+    }
+
+    #[tokio::test]
+    async fn 默认账号登录成功并返回_token() {
+        let (_dir, app) = test_app("login-ok");
+        let (status, body) = send(&app, post_login("admin", "admin")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["ret"], 0);
+        assert_eq!(json["username"], "admin");
+        assert!(json["token"].as_str().is_some_and(|t| !t.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn 密码错误返回_401_与_json_消息() {
+        let (_dir, app) = test_app("login-bad");
+        let (status, body) = send(&app, post_login("admin", "wrong")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["ret"], 401);
+        assert_eq!(json["msg"], "用户名或密码错误");
+    }
+
+    #[tokio::test]
+    async fn 无_token_访问当前用户返回_401() {
+        let (_dir, app) = test_app("me-none");
+        let (status, _) = send(&app, get_request("/api/auth/me", None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn 有效_token_可以查询当前用户() {
+        let (_dir, app) = test_app("me-ok");
+        let token = login_token(&app, "admin", "admin").await;
+        let (status, body) = send(&app, get_request("/api/auth/me", Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["username"], "admin");
+    }
+
+    #[tokio::test]
+    async fn 重新登录后旧_token_失效() {
+        let (_dir, app) = test_app("relogin");
+        let old = login_token(&app, "admin", "admin").await;
+        let new = login_token(&app, "admin", "admin").await;
+
+        let (old_status, _) = send(&app, get_request("/api/auth/me", Some(&old))).await;
+        assert_eq!(old_status, StatusCode::UNAUTHORIZED, "旧 token 应失效");
+        let (new_status, _) = send(&app, get_request("/api/auth/me", Some(&new))).await;
+        assert_eq!(new_status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn 登出后_token_失效() {
+        let (_dir, app) = test_app("logout");
+        let token = login_token(&app, "admin", "admin").await;
+        let (status, _) = send(&app, post_logout(&token)).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (after, _) = send(&app, get_request("/api/auth/me", Some(&token))).await;
+        assert_eq!(after, StatusCode::UNAUTHORIZED);
+    }
+
+    /// 构造修改密码请求；`token` 为 None 时不带请求头。
+    fn post_change_password(token: Option<&str>, old: &str, new: &str) -> Request<Body> {
+        let body = serde_json::json!({ "old_password": old, "new_password": new }).to_string();
+        let mut builder = Request::post("/api/auth/password").header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder.body(Body::from(body)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn 修改密码未登录返回_401() {
+        let (_dir, app) = test_app("chpw-noauth");
+        let (status, _) = send(&app, post_change_password(None, "admin", "new-secret-1")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn 原密码错误返回_400_且消息明确() {
+        let (_dir, app) = test_app("chpw-badold");
+        let token = login_token(&app, "admin", "admin").await;
+        let (status, body) = send(&app, post_change_password(Some(&token), "wrong", "new-secret-1")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["ret"], 400);
+        assert_eq!(json["msg"], "原密码错误");
+    }
+
+    #[tokio::test]
+    async fn 新密码过短返回_400() {
+        let (_dir, app) = test_app("chpw-short");
+        let token = login_token(&app, "admin", "admin").await;
+        let (status, body) = send(&app, post_change_password(Some(&token), "admin", "abc")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.contains("至少"), "应提示长度要求: {body}");
+    }
+
+    #[tokio::test]
+    async fn 修改密码成功后旧_token_失效且可用新密码登录() {
+        let (_dir, app) = test_app("chpw-flow");
+        let token = login_token(&app, "admin", "admin").await;
+
+        let (status, body) = send(&app, post_change_password(Some(&token), "admin", "new-secret-1")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (me_status, _) = send(&app, get_request("/api/auth/me", Some(&token))).await;
+        assert_eq!(me_status, StatusCode::UNAUTHORIZED, "改密后旧 token 应失效");
+
+        let (old_login, _) = send(&app, post_login("admin", "admin")).await;
+        assert_eq!(old_login, StatusCode::UNAUTHORIZED, "旧密码应失效");
+        let new_token = login_token(&app, "admin", "new-secret-1").await;
+        let (me_new, _) = send(&app, get_request("/api/auth/me", Some(&new_token))).await;
+        assert_eq!(me_new, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn 非_bearer_格式的请求头被拒绝() {
+        let (_dir, app) = test_app("bad-header");
+        let token = login_token(&app, "admin", "admin").await;
+        let request = Request::get("/api/auth/me")
+            .header(header::AUTHORIZATION, format!("Basic {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, _) = send(&app, request).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+}

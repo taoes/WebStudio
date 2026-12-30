@@ -1,0 +1,128 @@
+//! `/api` 下的 JSON 接口。
+//!
+//! 约定与 web 前端的 `src/utils/request.ts` 保持一致：成功响应带 `ret: 0`，
+//! 错误响应的 HTTP 状态码与 `ret` 相同，并带 `msg` 说明原因。
+
+pub mod auth;
+pub mod portforward;
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+
+use crate::auth::{AuthError, AuthService};
+use crate::portforward::{PortForwardError, PortForwardManager};
+
+/// 成功时的业务返回码。
+pub const RET_OK: i32 = 0;
+
+/// 所有接口共享的应用状态。
+#[derive(Clone)]
+pub struct AppState {
+    /// 授权服务，内部只持有配置存储路径，可以安全地在请求之间共享。
+    pub auth: Arc<AuthService>,
+    /// 端口转发管理器，内部通过互斥锁保护可变状态，可在请求之间共享。
+    pub portforward: Arc<PortForwardManager>,
+}
+
+/// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
+#[derive(Debug)]
+pub struct ApiError {
+    /// HTTP 状态码，同时也作为响应里的 `ret`。
+    status: StatusCode,
+    /// 返回给前端的提示文案。
+    msg: String,
+}
+
+impl ApiError {
+    /// 构造一个错误响应。
+    pub fn new(status: StatusCode, msg: impl Into<String>) -> Self {
+        Self {
+            status,
+            msg: msg.into(),
+        }
+    }
+
+    /// 未登录或登录已失效。
+    pub fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "未登录或登录已失效")
+    }
+
+    /// 服务内部错误。具体原因只记日志，不返回给前端。
+    pub fn internal() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "服务内部错误")
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let body = serde_json::json!({
+            "ret": self.status.as_u16(),
+            "msg": self.msg,
+        });
+        (self.status, Json(body)).into_response()
+    }
+}
+
+impl From<AuthError> for ApiError {
+    /// 把授权错误映射为 HTTP 状态码：凭证与会话问题为 401，
+    /// 用户输入不合规（原密码错误、新密码不合规）为 400，其余为 500。
+    fn from(err: AuthError) -> Self {
+        match err {
+            AuthError::InvalidCredentials => Self::new(StatusCode::UNAUTHORIZED, err.to_string()),
+            AuthError::Unauthorized => Self::unauthorized(),
+            AuthError::WrongOldPassword | AuthError::InvalidNewPassword(_) => {
+                Self::new(StatusCode::BAD_REQUEST, err.to_string())
+            }
+            other => {
+                tracing::error!(error = %other, "授权服务内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<PortForwardError> for ApiError {
+    /// 把端口转发错误映射为 HTTP 状态码：参数不合法为 400，规则不存在为 404，其余为 500。
+    fn from(err: PortForwardError) -> Self {
+        match err {
+            PortForwardError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            PortForwardError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("规则不存在: {id}")),
+            other => {
+                tracing::error!(error = %other, "端口转发内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+/// 健康检查响应。
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct HealthResponse {
+    /// 业务返回码，固定为 0。
+    pub ret: i32,
+    /// 服务状态，固定为 `ok`。
+    pub status: &'static str,
+    /// 后端版本号，取自 Cargo.toml。
+    pub version: &'static str,
+}
+
+/// `GET /api/health`：供进程管理与前端探活使用，无需登录。
+pub async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse {
+        ret: RET_OK,
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+    })
+}
+
+/// 未知的 `/api/*` 路径统一返回 JSON 404，避免被 SPA 回退成 index.html。
+pub async fn not_found() -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({ "ret": 404, "msg": "接口不存在" })),
+    )
+}

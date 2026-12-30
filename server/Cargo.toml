@@ -1,0 +1,22 @@
+[package]
+name = "webstudio-server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+axum = "0.8.9"
+jsonwebtoken = "9"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+socket2 = "0.6.7"
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["full"] }
+toml = "1.2.3"
+tower-http = { version = "0.7.1", features = ["fs", "trace", "cors"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }

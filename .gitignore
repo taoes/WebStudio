@@ -1,0 +1,17 @@
+# Rust 构建产物
+/server/target/
+
+# 前端依赖与构建产物
+/web/node_modules/
+/web/dist/
+
+# IDE 与系统文件
+.idea/
+.DS_Store
+
+# 运行时配置目录（含管理员密码哈希与 JWT 密钥，禁止提交）
+config/
+**/config/webstudio/
+
+# 临时与日志文件
+*.log
