@@ -80,6 +80,58 @@ const luckyRoutes: IRouter[] = [
     ],
   },
   {
+    path: '/tunnel',
+    meta: { title: '内网穿透', Icon: ServiceIcon },
+    children: [
+      {
+        path: 'stun',
+        Component: placeholder('STUN', '#stun'),
+        meta: { title: 'STUN' },
+      },
+      {
+        path: 'cloudflare-tunnel',
+        Component: placeholder('Cloudflare Tunnel', '#cloudflared'),
+        meta: { title: 'Cloudflare Tunnel' },
+      },
+      {
+        path: 'frp',
+        Component: placeholder('FRP', '#frp'),
+        meta: { title: 'FRP' },
+      },
+    ],
+  },
+  {
+    path: '/fileservice',
+    meta: { title: '文件服务', Icon: FileIcon },
+    children: [
+      {
+        path: 'mounts',
+        Component: lazy(() => import('pages/FileService/Mounts')),
+        meta: { title: '共享目录' },
+      },
+      {
+        path: 'users',
+        Component: lazy(() => import('pages/FileService/Users')),
+        meta: { title: '用户列表' },
+      },
+      {
+        path: 'webdav',
+        Component: lazy(() => import('pages/FileService/WebDav')),
+        meta: { title: 'WebDAV' },
+      },
+      {
+        path: 'ftp',
+        Component: lazy(() => import('pages/FileService/Ftp')),
+        meta: { title: 'FTP' },
+      },
+      {
+        path: 'dlna',
+        Component: placeholder('DLNA', '#dlna'),
+        meta: { title: 'DLNA' },
+      },
+    ],
+  },
+  {
     path: '/wol',
     meta: { title: '网络唤醒', Icon: LaptopIcon },
     children: [

@@ -59,6 +59,20 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         .route("/api/ddns/tasks/{id}/domains/remove", post(api::ddns::remove_domain))
         .route("/api/ddns/tasks/{id}/domains/sync", post(api::ddns::trigger_domain))
         .route("/api/ddns/ip-test", post(api::ddns::test_ip))
+        // 文件服务接口（共享目录、用户、WebDAV），均需登录；各处理函数内部自行校验 token。
+        .route("/api/fileservice/state", get(api::fileservice::get_state))
+        .route("/api/fileservice/webdav", put(api::fileservice::put_webdav))
+        .route("/api/fileservice/ftp", put(api::fileservice::put_ftp))
+        .route("/api/fileservice/mounts", post(api::fileservice::create_mount))
+        .route(
+            "/api/fileservice/mounts/{id}",
+            put(api::fileservice::update_mount).delete(api::fileservice::delete_mount),
+        )
+        .route("/api/fileservice/users", post(api::fileservice::create_user))
+        .route(
+            "/api/fileservice/users/{id}",
+            put(api::fileservice::update_user).delete(api::fileservice::delete_user),
+        )
         // 总览接口，需要登录。
         .route("/api/overview", get(api::overview::get_overview))
         // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
@@ -113,6 +127,9 @@ mod tests {
             auth: Arc::new(auth),
             portforward: Arc::new(portforward),
             ddns: Arc::new(ddns),
+            fileservice: Arc::new(
+                crate::fileservice::FileServiceManager::load(ConfigStore::new(&dir.0)).expect("加载文件服务配置"),
+            ),
             sysmon: Arc::new(crate::sysmon::SysMonitor::new()),
         };
         let app = build_router(&dir.0, state);

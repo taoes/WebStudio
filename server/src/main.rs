@@ -6,6 +6,7 @@ mod auth;
 // 动态域名模块：部分导出类型与接口目前只在测试或前端调用中使用，因此允许未使用的代码。
 #[allow(dead_code, unused_imports)]
 mod ddns;
+mod fileservice;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -32,6 +33,7 @@ use crate::api::AppState;
 use crate::auth::AuthService;
 use crate::config::{Config, ConfigStore};
 use crate::ddns::DdnsManager;
+use crate::fileservice::FileServiceManager;
 use crate::portforward::PortForwardManager;
 
 /// 默认日志级别；可通过 `RUST_LOG` 覆盖，例如 `RUST_LOG=debug`。
@@ -85,6 +87,12 @@ async fn main() -> Result<()> {
     let ddns = DdnsManager::load(ConfigStore::new(&config.config_dir), config.log_dir.clone())
         .with_context(|| format!("加载动态域名配置失败: {}", config.config_dir.display()))?;
     ddns.start_enabled();
+    // 文件服务：加载 fileservice.toml，若 WebDAV 已启用则开始监听（默认关闭）。
+    let fileservice = Arc::new(
+        FileServiceManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载文件服务配置失败: {}", config.config_dir.display()))?,
+    );
+    fileservice.clone().start_enabled().await;
     // 系统监控：启动后台采样循环，每 2 秒采集一次。
     let sysmon = Arc::new(sysmon::SysMonitor::new());
     sysmon::SysMonitor::spawn(sysmon.clone());
@@ -93,6 +101,7 @@ async fn main() -> Result<()> {
         auth: Arc::new(auth),
         portforward: portforward.clone(),
         ddns: Arc::new(ddns),
+        fileservice,
         sysmon,
     };
 

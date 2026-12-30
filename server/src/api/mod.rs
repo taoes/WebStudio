@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod ddns;
+pub mod fileservice;
 pub mod overview;
 pub mod portforward;
 
@@ -19,6 +20,7 @@ use axum::http::HeaderMap;
 
 use crate::auth::{AuthError, AuthService};
 use crate::ddns::{DdnsError, DdnsManager};
+use crate::fileservice::FileServiceManager;
 use crate::portforward::{PortForwardError, PortForwardManager};
 use crate::sysmon::SysMonitor;
 
@@ -34,6 +36,8 @@ pub struct AppState {
     pub portforward: Arc<PortForwardManager>,
     /// 动态域名管理器，内部通过互斥锁保护可变状态，可在请求之间共享。
     pub ddns: Arc<DdnsManager>,
+    /// 文件服务管理器（共享目录、用户、WebDAV），内部通过互斥锁保护可变状态。
+    pub fileservice: Arc<FileServiceManager>,
     /// 系统监控采样器，总览页读取其历史与最新数据。
     pub sysmon: Arc<SysMonitor>,
 }

@@ -1,5 +1,6 @@
 import common from './common';
 import ddns from './ddns';
+import fileservice from './fileservice';
 import logs from './logs';
 import overview from './overview';
 import portforward from './portforward';
@@ -11,6 +12,7 @@ import portforward from './portforward';
 const en: Record<string, string> = {
   ...common,
   ...ddns,
+  ...fileservice,
   ...logs,
   ...overview,
   ...portforward,

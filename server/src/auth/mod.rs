@@ -317,7 +317,7 @@ fn validate_new_password(password: &str) -> Result<(), AuthError> {
 }
 
 /// 使用 argon2id 对密码加盐哈希。盐由 `argon2` 内部用系统随机源生成，并写入 PHC 字符串。
-fn hash_password(password: &str) -> Result<String, AuthError> {
+pub(crate) fn hash_password(password: &str) -> Result<String, AuthError> {
     Argon2::default()
         .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
@@ -325,7 +325,7 @@ fn hash_password(password: &str) -> Result<String, AuthError> {
 }
 
 /// 校验密码。存储的哈希无法解析时返回错误而不是 false，便于发现损坏的配置。
-fn verify_password(password: &str, stored_hash: &str) -> Result<bool, AuthError> {
+pub(crate) fn verify_password(password: &str, stored_hash: &str) -> Result<bool, AuthError> {
     let parsed = PasswordHash::new(stored_hash).map_err(|err| AuthError::Hash(err.to_string()))?;
     Ok(Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
