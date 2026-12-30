@@ -129,10 +129,18 @@ export const defaultRuleSpec: RuleSpec = {
   access_log_max: 128,
 };
 
+/** 规则列表与加载配置时发现的问题（如无法解析的规则），问题非空时界面需提示用户修正 portforward.toml。 */
+export interface RuleListResult {
+  /** 全部规则。 */
+  list: RuleView[];
+  /** 配置问题提示，为空表示正常。 */
+  warnings: string[];
+}
+
 /** 列出全部规则。 */
-export async function listRules(): Promise<RuleView[]> {
-  const res = await get<{ list: RuleView[] }>('/api/portforward/rules');
-  return res.list;
+export async function listRules(): Promise<RuleListResult> {
+  const res = await get<{ list: RuleView[]; warnings?: string[] }>('/api/portforward/rules');
+  return { list: res.list, warnings: res.warnings ?? [] };
 }
 
 /** 新增规则。 */

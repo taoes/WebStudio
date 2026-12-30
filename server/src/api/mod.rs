@@ -4,6 +4,8 @@
 //! 错误响应的 HTTP 状态码与 `ret` 相同，并带 `msg` 说明原因。
 
 pub mod auth;
+pub mod ddns;
+pub mod overview;
 pub mod portforward;
 
 use std::sync::Arc;
@@ -13,8 +15,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+use axum::http::HeaderMap;
+
 use crate::auth::{AuthError, AuthService};
+use crate::ddns::{DdnsError, DdnsManager};
 use crate::portforward::{PortForwardError, PortForwardManager};
+use crate::sysmon::SysMonitor;
 
 /// 成功时的业务返回码。
 pub const RET_OK: i32 = 0;
@@ -26,6 +32,10 @@ pub struct AppState {
     pub auth: Arc<AuthService>,
     /// 端口转发管理器，内部通过互斥锁保护可变状态，可在请求之间共享。
     pub portforward: Arc<PortForwardManager>,
+    /// 动态域名管理器，内部通过互斥锁保护可变状态，可在请求之间共享。
+    pub ddns: Arc<DdnsManager>,
+    /// 系统监控采样器，总览页读取其历史与最新数据。
+    pub sysmon: Arc<SysMonitor>,
 }
 
 /// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
@@ -97,6 +107,36 @@ impl From<PortForwardError> for ApiError {
             }
         }
     }
+}
+
+impl From<DdnsError> for ApiError {
+    /// 把动态域名错误映射为 HTTP 状态码：参数不合法为 400，任务不存在为 404，其余为 500。
+    fn from(err: DdnsError) -> Self {
+        match err {
+            DdnsError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            DdnsError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("任务不存在: {id}")),
+            other => {
+                tracing::error!(error = %other, "动态域名内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+/// 校验请求是否已登录，所有需要登录的接口共用。
+///
+/// 校验在阻塞线程中进行（token 校验会读取配置文件）。失败时返回 401。
+pub(super) async fn require_login(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let token = auth::bearer_token(headers)?;
+    let auth = state.auth.clone();
+    tokio::task::spawn_blocking(move || auth.verify_token(&token))
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "登录校验任务异常退出");
+            ApiError::internal()
+        })?
+        .map_err(ApiError::from)?;
+    Ok(())
 }
 
 /// 健康检查响应。

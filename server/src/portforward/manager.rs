@@ -7,6 +7,7 @@
 //! 不跨越 await。接口层应放到 `spawn_blocking` 中调用，避免阻塞异步运行时。
 
 use std::io;
+use std::path::{Path, PathBuf};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -21,7 +22,9 @@ use super::filter::IpFilter;
 use super::limit::{GlobalLimits, RateLimiter};
 use super::model::{self, Plan, RuleRecord, RuleSpec, Settings};
 use super::runtime::RuleContext;
+use super::access_file;
 use super::stats::{AccessLog, RuleStats};
+use super::stats_file::{self, Totals};
 use super::{store, tcp, udp};
 use crate::config::ConfigStore;
 
@@ -77,17 +80,36 @@ struct Entry {
     running: Option<Running>,
     /// 最近一次启动失败的原因。
     error: Option<String>,
+    /// 最近一次写入磁盘的累计流量。与当前值不同才需要再次写盘，避免频繁写文件。
+    saved: Totals,
 }
 
 impl Entry {
-    /// 为一条规则创建条目，初始状态为未运行。
-    fn new(record: RuleRecord) -> Self {
+    /// 为一条规则创建条目，初始状态为未运行、累计流量为 0。
+    ///
+    /// 同时绑定访问日志文件并读回最近的记录；文件不存在时日志为空。
+    fn new(record: RuleRecord, log_dir: &Path) -> Self {
+        let stats = RuleStats::default();
+        let max = record.spec.access_log_max as usize;
+        stats.attach_logs(access_file::access_path(log_dir, &record.id), max);
         Self {
             record,
-            stats: Arc::new(RuleStats::default()),
+            stats: Arc::new(stats),
             running: None,
             error: None,
+            saved: Totals::default(),
         }
+    }
+
+    /// 创建条目并恢复磁盘上保存的累计流量；文件不存在或无法识别时从 0 开始。
+    fn with_saved_totals(record: RuleRecord, log_dir: &Path) -> Self {
+        let mut entry = Self::new(record, log_dir);
+        if let Some(path) = stats_file::stats_path(log_dir, &entry.record.id) {
+            let totals = stats_file::load(&path);
+            entry.stats.restore(totals);
+            entry.saved = totals;
+        }
+        entry
     }
 
     /// 生成展示用的视图。
@@ -114,6 +136,8 @@ impl Entry {
 struct Inner {
     /// 所有规则，按创建顺序排列。
     entries: Vec<Entry>,
+    /// 加载配置时发现的问题（无法解析的规则、设置段错误），供界面提示；服务运行期间不变。
+    warnings: Vec<String>,
 }
 
 /// 端口转发管理器。整个服务只创建一个实例，由应用状态持有。
@@ -124,6 +148,8 @@ pub struct PortForwardManager {
     limits: Arc<GlobalLimits>,
     /// 规则与运行句柄。
     inner: Mutex<Inner>,
+    /// 日志根目录，规则统计位于其下的 `portforward/` 子目录。
+    log_dir: PathBuf,
 }
 
 impl PortForwardManager {
@@ -131,15 +157,27 @@ impl PortForwardManager {
     ///
     /// 首次加载（文件不存在）时会把默认配置写入文件，便于用户直接查看与修改。
     /// 此时只加载配置，不启动任何监听；启动请调用 [`PortForwardManager::start_enabled`]。
-    pub fn load(store: ConfigStore) -> Result<Self, PortForwardError> {
-        let settings = store::load_settings(&store)?;
-        let records = store::load_rules(&store)?;
+    ///
+    /// 配置问题不阻止启动：无法解析的规则与设置段错误会记入 [`PortForwardManager::warnings`]，
+    /// 原始内容保留在文件中；`portforward.toml` 本身不是合法 TOML 时仍然整体失败。
+    pub fn load(store: ConfigStore, log_dir: PathBuf) -> Result<Self, PortForwardError> {
+        let loaded_settings = store::load_settings(&store)?;
+        let loaded_rules = store::load_rules(&store)?;
+        let mut warnings = loaded_settings.warnings;
+        warnings.extend(loaded_rules.warnings);
+        warnings.iter().for_each(|warning| tracing::warn!(%warning, "端口转发配置存在问题"));
         let manager = Self {
             store,
-            limits: Arc::new(GlobalLimits::new(settings)),
+            limits: Arc::new(GlobalLimits::new(loaded_settings.settings)),
             inner: Mutex::new(Inner {
-                entries: records.into_iter().map(Entry::new).collect(),
+                entries: loaded_rules
+                    .valid
+                    .into_iter()
+                    .map(|record| Entry::with_saved_totals(record, &log_dir))
+                    .collect(),
+                warnings,
             }),
+            log_dir,
         };
         if !manager.store.path_of(crate::config::ConfigModule::PortForward).exists() {
             let inner = manager.lock();
@@ -186,51 +224,92 @@ impl PortForwardManager {
         inner.entries.iter().map(Entry::view).collect()
     }
 
-    /// 新增规则。校验失败直接返回错误且不保存；启动失败不会阻止保存，错误记录在视图中。
+    /// 返回加载配置时发现的问题，供界面提示用户修正 `portforward.toml`（修正后需重启服务）。
+    pub fn warnings(&self) -> Vec<String> {
+        self.lock().warnings.clone()
+    }
+
+    /// 新增规则。校验失败或启动失败（如端口被占用）时直接返回错误且不保存，
+    /// 保证配置文件里的规则状态与实际运行状态一致，服务重启后不会出现偏差。
     pub fn create(&self, spec: RuleSpec) -> Result<RuleView, PortForwardError> {
         let settings = self.limits.settings();
         model::plan(&spec, &settings).map_err(PortForwardError::Invalid)?;
 
         let mut inner = self.lock();
-        inner.entries.push(Entry::new(RuleRecord {
-            id: new_id(),
-            spec,
-        }));
+        // 先以“停用”状态占位，真正的配置在启动成功后才写入；失败时占位条目随之移除。
+        let mut placeholder = spec.clone();
+        placeholder.enabled = false;
+        inner.entries.push(Entry::new(
+            RuleRecord {
+                id: new_id(),
+                spec: placeholder,
+            },
+            &self.log_dir,
+        ));
         let index = inner.entries.len() - 1;
-        self.apply(&mut inner, index);
-        self.persist(&inner)?;
+        if let Err(err) = self.apply_then_persist(&mut inner, index, spec) {
+            inner.entries.pop();
+            return Err(err);
+        }
         Ok(inner.entries[index].view())
     }
 
-    /// 修改规则内容。规则会先停止再按新配置启动，已有连接随之断开。
+    /// 修改规则内容。规则会先按新配置启动，成功后才保存；启动失败时恢复修改前的配置与运行状态，并返回错误。
     pub fn update(&self, id: &str, spec: RuleSpec) -> Result<RuleView, PortForwardError> {
         let settings = self.limits.settings();
         model::plan(&spec, &settings).map_err(PortForwardError::Invalid)?;
 
         let mut inner = self.lock();
         let index = find(&inner, id)?;
-        inner.entries[index].record.spec = spec;
-        self.apply(&mut inner, index);
-        self.persist(&inner)?;
+        self.apply_then_persist(&mut inner, index, spec)?;
         Ok(inner.entries[index].view())
     }
 
-    /// 删除规则：先停止监听，再从列表中移除并持久化。统计数据随之丢弃。
+    /// 删除规则：先停止监听，再从列表中移除并持久化，同时删除其统计文件。
     pub fn remove(&self, id: &str) -> Result<(), PortForwardError> {
         let mut inner = self.lock();
         let index = find(&inner, id)?;
         stop_entry(&mut inner.entries[index]);
-        inner.entries.remove(index);
-        self.persist(&inner)
+        let removed = inner.entries.remove(index);
+        self.persist(&inner)?;
+        if let Some(path) = stats_file::stats_path(&self.log_dir, &removed.record.id) {
+            stats_file::remove(&path);
+        }
+        if let Some(path) = access_file::access_path(&self.log_dir, &removed.record.id) {
+            access_file::remove(&path);
+        }
+        Ok(())
     }
 
-    /// 启用或停用规则，并持久化启用状态。
+    /// 把各规则的累计流量写入磁盘，只写自上次写盘后有变化的规则。
+    ///
+    /// 由服务定时调用（约每 10 秒）以及关闭前调用一次，因此异常退出时最多丢失最近一个周期的流量。
+    /// 写入失败只记录警告，下次调用会重试。
+    pub fn flush_stats(&self) {
+        let mut inner = self.lock();
+        for entry in inner.entries.iter_mut() {
+            let current = entry.stats.totals();
+            if current == entry.saved {
+                continue;
+            }
+            let Some(path) = stats_file::stats_path(&self.log_dir, &entry.record.id) else {
+                continue;
+            };
+            match stats_file::save(&path, &current) {
+                Ok(()) => entry.saved = current,
+                Err(err) => tracing::warn!(file = %path.display(), error = %err, "保存端口转发统计失败"),
+            }
+        }
+    }
+
+    /// 启用或停用规则。先执行（启动或停止监听），成功后才持久化启用状态；
+    /// 启动失败时规则保持原状态（仍为停用），并返回错误说明。
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<RuleView, PortForwardError> {
         let mut inner = self.lock();
         let index = find(&inner, id)?;
-        inner.entries[index].record.spec.enabled = enabled;
-        self.apply(&mut inner, index);
-        self.persist(&inner)?;
+        let mut candidate = inner.entries[index].record.spec.clone();
+        candidate.enabled = enabled;
+        self.apply_then_persist(&mut inner, index, candidate)?;
         Ok(inner.entries[index].view())
     }
 
@@ -246,18 +325,44 @@ impl PortForwardManager {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// 把第 `index` 条规则的运行状态对齐到期望状态。
+    /// “先执行、后改配置”的统一流程。
+    ///
+    /// 把第 `index` 条规则的配置替换为 `candidate`，并按新配置对齐运行状态；
+    /// 启动失败或保存失败时，恢复替换前的配置并按旧配置重新对齐运行状态，然后返回错误。
+    /// 因此配置文件只会记录已经成功执行的状态。
+    fn apply_then_persist(&self, inner: &mut Inner, index: usize, candidate: RuleSpec) -> Result<(), PortForwardError> {
+        let previous = std::mem::replace(&mut inner.entries[index].record.spec, candidate);
+        if let Err(message) = self.try_apply(inner, index) {
+            inner.entries[index].record.spec = previous;
+            self.apply(inner, index);
+            return Err(PortForwardError::Invalid(format!("启动失败，配置未保存: {message}")));
+        }
+        if let Err(err) = self.persist(inner) {
+            inner.entries[index].record.spec = previous;
+            self.apply(inner, index);
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// 把第 `index` 条规则的运行状态对齐到期望状态，失败只记录在规则的错误信息中。
+    /// 用于服务启动、全局开关切换与回滚等不需要向用户返回错误的场景。
+    fn apply(&self, inner: &mut Inner, index: usize) {
+        let _ = self.try_apply(inner, index);
+    }
+
+    /// 把第 `index` 条规则的运行状态对齐到期望状态，并返回结果。
     ///
     /// 期望状态 = 全局开关开启且规则启用。先停止已有监听（配置可能已变化），再按需启动。
-    /// 启动失败只写入错误信息，不会影响其他规则。
-    fn apply(&self, inner: &mut Inner, index: usize) {
+    /// 启动失败时错误信息同时写入规则视图，并以 `Err` 返回给调用方。
+    fn try_apply(&self, inner: &mut Inner, index: usize) -> Result<(), String> {
         // 记录停止前是否在运行：若是，本次重新绑定可能要等旧监听任务释放端口。
         let was_running = inner.entries[index].running.is_some();
         stop_entry(&mut inner.entries[index]);
         let settings = self.limits.settings();
         if !(settings.enabled && inner.entries[index].record.spec.enabled) {
             inner.entries[index].error = None;
-            return;
+            return Ok(());
         }
 
         // 其他规则已占用的监听数量，用于全局上限检查。
@@ -272,10 +377,12 @@ impl PortForwardManager {
             Ok(running) => {
                 entry.running = Some(running);
                 entry.error = None;
+                Ok(())
             }
             Err(message) => {
                 tracing::warn!(rule = %entry.record.id, error = %message, "端口转发规则启动失败");
-                entry.error = Some(message);
+                entry.error = Some(message.clone());
+                Err(message)
             }
         }
     }
@@ -486,7 +593,7 @@ mod tests {
     #[tokio::test]
     async fn tcp规则端到端转发并记录统计与日志() {
         let dir = TempDir::new("tcp");
-        let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
         let echo = spawn_echo().await;
         let listen = free_port().await;
 
@@ -522,7 +629,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn 修改运行中的规则后可在同一端口重新监听() {
         let dir = TempDir::new("update");
-        let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
         let echo = spawn_echo().await;
         let listen = free_port().await;
 
@@ -549,7 +656,7 @@ mod tests {
     #[tokio::test]
     async fn 停用规则后端口释放_重新启用可再次监听() {
         let dir = TempDir::new("toggle");
-        let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
         let echo = spawn_echo().await;
         let listen = free_port().await;
 
@@ -573,23 +680,114 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn 端口被占用时规则保存但状态为错误() {
+    async fn 无法解析的规则与设置段不阻止加载_提示且保存时保留() {
+        let dir = TempDir::new("unparsable-rule");
+        // 设置段类型错误（max_listeners 应为数字）；第一条规则缺少必填的 name 字段。
+        std::fs::write(
+            dir.0.join("portforward.toml"),
+            r#"[settings]
+max_listeners = "很多"
+
+[[rules.list]]
+id = "bad1"
+listen_ports = 8080
+"#,
+        )
+        .expect("写入测试配置");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("无法解析的配置不应阻止加载");
+        assert!(manager.list().is_empty());
+        let warnings = manager.warnings();
+        assert!(warnings.iter().any(|w| w.contains("settings")), "应提示设置段错误: {warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("第 1 条规则")), "应提示规则错误: {warnings:?}");
+
+        // 新增规则会触发保存，无法解析的原始规则必须保留。
+        let free = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .expect("获取空闲端口")
+            .port();
+        manager.create(tcp_rule(free, 1)).expect("新增规则（未启用，只保存）");
+        let text = std::fs::read_to_string(dir.0.join("portforward.toml")).expect("读取文件");
+        assert!(text.contains("bad1"), "原始规则应保留: {text}");
+        assert!(text.contains("测试"), "新规则应已保存: {text}");
+    }
+
+    #[tokio::test]
+    async fn 累计流量写盘后重启可恢复_删除规则时清理统计文件() {
+        let dir = TempDir::new("traffic");
+        let log_dir = dir.0.join("log");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), log_dir.clone()).expect("加载管理器");
+        let free = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .expect("获取空闲端口")
+            .port();
+        let view = manager.create(tcp_rule(free, 1)).expect("新增规则");
+        {
+            let inner = manager.lock();
+            let stats = &inner.entries[0].stats;
+            stats.upload.fetch_add(1500, std::sync::atomic::Ordering::Relaxed);
+            stats.download.fetch_add(4096, std::sync::atomic::Ordering::Relaxed);
+        }
+        manager.flush_stats();
+        let path = stats_file::stats_path(&log_dir, &view.record.id).expect("合法 id");
+        assert!(path.exists(), "流量变化后应写入统计文件");
+        drop(manager);
+
+        let reloaded = PortForwardManager::load(ConfigStore::new(&dir.0), log_dir.clone()).expect("重新加载");
+        let rule = reloaded.list().into_iter().next().expect("规则应保留");
+        assert_eq!(rule.upload_bytes, 1500, "上行应从磁盘恢复");
+        assert_eq!(rule.download_bytes, 4096, "下行应从磁盘恢复");
+
+        reloaded.remove(&rule.record.id).expect("删除规则");
+        assert!(!path.exists(), "删除规则时应清理统计文件");
+    }
+
+    #[tokio::test]
+    async fn 端口被占用时新增失败且配置不保存() {
         let dir = TempDir::new("busy");
-        let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
         let occupied = TcpListener::bind("127.0.0.1:0").await.expect("占用端口");
         let port = occupied.local_addr().expect("读取端口").port();
 
-        let view = manager.create(tcp_rule(port, 9)).expect("规则仍应保存");
-        assert_eq!(view.status, RunStatus::Error);
-        assert!(view.error.is_some());
-        manager.remove(&view.record.id).expect("删除规则");
+        assert!(manager.create(tcp_rule(port, 9)).is_err(), "启动失败应返回错误");
+        assert!(manager.list().is_empty(), "启动失败的规则不应留在列表中");
+        let reloaded = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("重新加载");
+        assert!(reloaded.list().is_empty(), "配置文件不应记录未成功启动的规则");
+    }
+
+    #[tokio::test]
+    async fn 启用失败时保持停用且配置不变() {
+        let dir = TempDir::new("enable-fail");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
+        let port = free_port().await;
+        let view = manager.create(tcp_rule(port, 9)).expect("创建规则");
+        assert_eq!(view.status, RunStatus::Running, "{:?}", view.error);
+        let id = view.record.id.clone();
+        manager.set_enabled(&id, false).expect("停用规则");
+
+        // 停止监听是异步完成的，端口释放需要一小段时间，这里重试绑定直到成功。
+        let mut attempts = 0;
+        let _occupied = loop {
+            match TcpListener::bind(("127.0.0.1", port)).await {
+                Ok(listener) => break listener,
+                Err(_) if attempts < 50 => {
+                    attempts += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                Err(err) => panic!("占用端口失败: {err}"),
+            }
+        };
+        // 停用后端口被外部进程占用，再启用应失败，且配置文件中仍为停用。
+        assert!(manager.set_enabled(&id, true).is_err(), "端口被占用时启用应返回错误");
+        assert!(!manager.list()[0].record.spec.enabled, "内存中的配置应保持停用");
+        let reloaded = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("重新加载");
+        assert!(!reloaded.list()[0].record.spec.enabled, "启用失败不应写入配置文件");
     }
 
     #[tokio::test]
     async fn 配置持久化后可被新管理器读取() {
         let dir = TempDir::new("persist");
         {
-            let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+            let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
             manager
                 .update_settings(Settings {
                     max_listeners: 16,
@@ -609,7 +807,7 @@ mod tests {
                 })
                 .expect("创建规则");
         }
-        let reloaded = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("重新加载");
+        let reloaded = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("重新加载");
         assert_eq!(reloaded.settings().max_listeners, 16);
         assert_eq!(reloaded.list().len(), 1);
         assert!(dir.0.join("portforward.toml").exists());
@@ -618,7 +816,7 @@ mod tests {
     #[test]
     fn 不存在的规则返回未找到() {
         let dir = TempDir::new("missing");
-        let manager = PortForwardManager::load(ConfigStore::new(&dir.0)).expect("加载管理器");
+        let manager = PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载管理器");
         assert!(matches!(manager.remove("nope"), Err(PortForwardError::NotFound(_))));
     }
 }

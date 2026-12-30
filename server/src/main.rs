@@ -3,6 +3,9 @@
 mod api;
 mod app;
 mod auth;
+// 动态域名模块：部分导出类型与接口目前只在测试或前端调用中使用，因此允许未使用的代码。
+#[allow(dead_code, unused_imports)]
+mod ddns;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -10,8 +13,16 @@ mod config;
 // 端口转发模块：部分导出类型与错误变体目前只在测试或后续功能中使用，因此允许未使用的代码。
 #[allow(dead_code, unused_imports)]
 mod portforward;
+// 通用网络能力（IP 获取、HTTP 客户端）与通用 Webhook，与业务模块解耦。
+#[allow(dead_code, unused_imports)]
+mod netutil;
+#[allow(dead_code, unused_imports)]
+mod webhook;
+// 系统监控：后台采样 CPU、内存、网速与进程信息，供总览页使用。
+mod sysmon;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tokio::net::TcpListener;
@@ -20,6 +31,7 @@ use tracing_subscriber::EnvFilter;
 use crate::api::AppState;
 use crate::auth::AuthService;
 use crate::config::{Config, ConfigStore};
+use crate::ddns::DdnsManager;
 use crate::portforward::PortForwardManager;
 
 /// 默认日志级别；可通过 `RUST_LOG` 覆盖，例如 `RUST_LOG=debug`。
@@ -41,6 +53,14 @@ async fn main() -> Result<()> {
         );
     }
 
+    // 旧版本默认配置目录（config/webstudio）中已有配置、而新目录尚未初始化时，复制过来，避免账号与规则被重置。
+    if let Some(legacy) = &config.legacy_config_dir {
+        let copied = config::migrate_legacy(legacy, &config.config_dir)
+            .with_context(|| format!("迁移旧配置失败: {}", legacy.display()))?;
+        if !copied.is_empty() {
+            tracing::warn!(from = %legacy.display(), to = %config.config_dir.display(), files = ?copied, "已从旧配置目录迁移配置文件");
+        }
+    }
     // 授权服务：首次启动在配置目录下创建 auth.toml（默认账号 admin / admin，密码仅保存哈希）。
     let auth = AuthService::new(ConfigStore::new(&config.config_dir));
     let created = auth
@@ -54,13 +74,26 @@ async fn main() -> Result<()> {
     }
     // 端口转发：加载 portforward.toml，并按配置启动已启用的规则。
     // 单条规则启动失败只体现在它自己的状态里，不阻止服务启动。
-    let portforward = PortForwardManager::load(ConfigStore::new(&config.config_dir))
-        .with_context(|| format!("加载端口转发配置失败: {}", config.config_dir.display()))?;
+    let portforward = Arc::new(
+        PortForwardManager::load(ConfigStore::new(&config.config_dir), config.log_dir.clone())
+            .with_context(|| format!("加载端口转发配置失败: {}", config.config_dir.display()))?,
+    );
     portforward.start_enabled();
+    // 累计流量定时写盘，避免异常退出时丢失全部统计。
+    spawn_stats_flusher(portforward.clone());
+    // 动态域名：加载 ddns.toml，并启动已启用任务的定时循环。
+    let ddns = DdnsManager::load(ConfigStore::new(&config.config_dir), config.log_dir.clone())
+        .with_context(|| format!("加载动态域名配置失败: {}", config.config_dir.display()))?;
+    ddns.start_enabled();
+    // 系统监控：启动后台采样循环，每 2 秒采集一次。
+    let sysmon = Arc::new(sysmon::SysMonitor::new());
+    sysmon::SysMonitor::spawn(sysmon.clone());
 
     let state = AppState {
         auth: Arc::new(auth),
-        portforward: Arc::new(portforward),
+        portforward: portforward.clone(),
+        ddns: Arc::new(ddns),
+        sysmon,
     };
 
     let app = app::build_router(&config.web_dir, state);
@@ -73,8 +106,24 @@ async fn main() -> Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("HTTP 服务异常退出")?;
+    // 正常关闭时把最后的累计流量写盘，丢失的最多是最近一次写盘之后的未写入部分。
+    portforward.flush_stats();
     tracing::info!("WebStudio 后端已停止");
     Ok(())
+}
+
+/// 端口转发累计流量的定时写盘间隔。
+const STATS_FLUSH_INTERVAL: Duration = Duration::from_secs(10);
+
+/// 启动后台任务，按固定间隔把端口转发的累计流量写入磁盘。
+fn spawn_stats_flusher(manager: Arc<PortForwardManager>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(STATS_FLUSH_INTERVAL);
+        loop {
+            ticker.tick().await;
+            manager.flush_stats();
+        }
+    });
 }
 
 /// 等待 Ctrl+C 或 SIGTERM，用于优雅关闭。

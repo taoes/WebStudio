@@ -8,9 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use super::auth::bearer_token;
-use super::{ApiError, AppState, RET_OK};
-use crate::auth::AuthError;
+use super::{ApiError, AppState, RET_OK, require_login};
 use crate::portforward::{AccessLog, PortForwardError, PortForwardManager, RuleSpec, RuleView, Settings};
 
 /// 启用或停用规则的请求体。
@@ -27,6 +25,8 @@ pub struct ListResponse {
     pub ret: i32,
     /// 全部规则，顺序与创建顺序一致。
     pub list: Vec<RuleView>,
+    /// 加载配置时发现的问题（如无法解析的规则），界面据此提示用户修正 `portforward.toml`；为空表示正常。
+    pub warnings: Vec<String>,
 }
 
 /// 单条规则响应。
@@ -90,8 +90,12 @@ pub async fn put_settings(
 /// `GET /api/portforward/rules`：规则列表，包含运行状态与流量统计。
 pub async fn list_rules(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<ListResponse>, ApiError> {
     require_login(&state, &headers).await?;
-    let list = run_manager(&state, |manager| Ok(manager.list())).await?;
-    Ok(Json(ListResponse { ret: RET_OK, list }))
+    let (list, warnings) = run_manager(&state, |manager| Ok((manager.list(), manager.warnings()))).await?;
+    Ok(Json(ListResponse {
+        ret: RET_OK,
+        list,
+        warnings,
+    }))
 }
 
 /// `POST /api/portforward/rules`：新增规则。
@@ -149,22 +153,6 @@ pub async fn rule_logs(
     require_login(&state, &headers).await?;
     let list = run_manager(&state, move |manager| manager.logs(&id)).await?;
     Ok(Json(LogsResponse { ret: RET_OK, list }))
-}
-
-/// 校验请求是否携带有效登录态。缺失 token 或 token 失效均返回 401。
-///
-/// 校验本身是阻塞的文件读取，放到 `spawn_blocking` 中执行。
-async fn require_login(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    let token = bearer_token(headers)?;
-    let auth = state.auth.clone();
-    tokio::task::spawn_blocking(move || auth.verify_token(&token))
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "登录校验任务异常退出");
-            ApiError::internal()
-        })?
-        .map_err(|err: AuthError| ApiError::from(err))?;
-    Ok(())
 }
 
 /// 在阻塞线程中执行管理器的一个方法，并把错误转换为接口错误。

@@ -1,9 +1,10 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
-import { Button, Card, MessagePlugin, Popconfirm, Space, Switch, Table, Tag, Tooltip } from 'tdesign-react';
+import { Alert, Button, Card, MessagePlugin, Popconfirm, Space, Switch, Table, Tag, Tooltip } from 'tdesign-react';
 import { deleteRule, listRules, RuleView, setRuleEnabled } from 'services/portforward';
 import { formatBytes, STATUS_TEXT } from '../format';
 import LogDialog from './LogDialog';
 import RuleForm from './RuleForm';
+import Style from './rules.module.less';
 
 /** 列表自动刷新间隔，用于更新流量与连接数。 */
 const REFRESH_INTERVAL = 5000;
@@ -14,6 +15,8 @@ const REFRESH_INTERVAL = 5000;
  */
 export default memo(() => {
   const [rules, setRules] = useState<RuleView[]>([]);
+  // 加载配置时发现的问题，非空时在页面顶部提示用户修正 portforward.toml。
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   // 弹窗状态：编辑的规则、是否显示新增/编辑弹窗、日志弹窗的目标规则。
   const [formVisible, setFormVisible] = useState(false);
@@ -25,7 +28,9 @@ export default memo(() => {
 
   const refresh = useCallback(async () => {
     try {
-      setRules(await listRules());
+      const result = await listRules();
+      setRules(result.list);
+      setWarnings(result.warnings);
     } catch (err) {
       MessagePlugin.error(err instanceof Error ? err.message : '读取规则失败');
     }
@@ -74,6 +79,20 @@ export default memo(() => {
   };
 
   return (
+    <>
+    {warnings.length > 0 && (
+      <Alert
+        theme="warning"
+        message={
+          <>
+            <div>{`portforward.toml 存在 ${warnings.length} 处问题（已跳过，原始内容保留在文件中），请修正后重启服务：`}</div>
+            {warnings.map((warning) => (
+              <div key={warning}>{warning}</div>
+            ))}
+          </>
+        }
+      />
+    )}
     <Card
       bordered
       title='转发规则列表'
@@ -88,6 +107,18 @@ export default memo(() => {
         </Space>
       }
     >
+      <div className={Style.summary}>
+        <span>
+          累计上行<b className={Style.up}>{formatBytes(rules.reduce((sum, rule) => sum + rule.upload_bytes, 0))}</b>
+        </span>
+        <span>
+          累计下行<b className={Style.down}>{formatBytes(rules.reduce((sum, rule) => sum + rule.download_bytes, 0))}</b>
+        </span>
+        <span>
+          规则 {rules.length} 条，运行中 {rules.filter((rule) => rule.status === 'running').length} 条
+        </span>
+        <span className={Style.hint}>流量约每 10 秒保存一次，重启后保留</span>
+      </div>
       <Table
         rowKey='id'
         size='small'
@@ -151,15 +182,29 @@ export default memo(() => {
           },
           {
             colKey: 'traffic',
-            title: '上行 / 下行',
-            width: 170,
-            cell: ({ row }) => `${formatBytes(row.upload_bytes)} / ${formatBytes(row.download_bytes)}`,
+            title: '累计流量',
+            width: 150,
+            cell: ({ row }) => (
+              <div className={Style.traffic}>
+                <span className={Style.up}>↑ {formatBytes(row.upload_bytes)}</span>
+                <span className={Style.down}>↓ {formatBytes(row.download_bytes)}</span>
+              </div>
+            ),
           },
           {
             colKey: 'connections',
-            title: 'TCP 连接 / UDP 会话',
-            width: 160,
-            cell: ({ row }) => `${row.tcp_connections} / ${row.udp_sessions}`,
+            title: '当前连接',
+            width: 170,
+            cell: ({ row }) => (
+              <Space size={4}>
+                <Tag size="small" variant="light" theme={row.tcp_connections > 0 ? 'primary' : 'default'}>
+                  TCP {row.tcp_connections}
+                </Tag>
+                <Tag size="small" variant="light" theme={row.udp_sessions > 0 ? 'warning' : 'default'}>
+                  UDP {row.udp_sessions}
+                </Tag>
+              </Space>
+            ),
           },
           {
             colKey: 'operation',
@@ -199,5 +244,6 @@ export default memo(() => {
         onClose={() => setLogRule(undefined)}
       />
     </Card>
+    </>
   );
 });

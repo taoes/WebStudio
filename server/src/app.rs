@@ -42,6 +42,25 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         )
         .route("/api/portforward/rules/{id}/enabled", post(api::portforward::set_rule_enabled))
         .route("/api/portforward/rules/{id}/logs", get(api::portforward::rule_logs))
+        // 动态域名接口，均需登录；各处理函数内部自行校验 token。
+        .route(
+            "/api/ddns/settings",
+            get(api::ddns::get_settings).put(api::ddns::put_settings),
+        )
+        .route("/api/ddns/tasks", get(api::ddns::list_tasks).post(api::ddns::create_task))
+        .route(
+            "/api/ddns/tasks/{id}",
+            put(api::ddns::update_task).delete(api::ddns::delete_task),
+        )
+        .route("/api/ddns/tasks/{id}/enabled", post(api::ddns::set_task_enabled))
+        .route("/api/ddns/tasks/{id}/sync", post(api::ddns::trigger_task))
+        .route("/api/ddns/tasks/{id}/logs", get(api::ddns::list_logs))
+        .route("/api/ddns/tasks/{id}/domains/enabled", put(api::ddns::set_domain_enabled))
+        .route("/api/ddns/tasks/{id}/domains/remove", post(api::ddns::remove_domain))
+        .route("/api/ddns/tasks/{id}/domains/sync", post(api::ddns::trigger_domain))
+        .route("/api/ddns/ip-test", post(api::ddns::test_ip))
+        // 总览接口，需要登录。
+        .route("/api/overview", get(api::overview::get_overview))
         // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
         .route("/api/{*rest}", any(api::not_found))
         .with_state(state)
@@ -87,11 +106,14 @@ mod tests {
         let dir = TempDir::new(tag);
         let auth = AuthService::new(ConfigStore::new(&dir.0));
         auth.ensure_initialized().expect("初始化授权");
-        let portforward = crate::portforward::PortForwardManager::load(ConfigStore::new(&dir.0))
+        let portforward = crate::portforward::PortForwardManager::load(ConfigStore::new(&dir.0), dir.0.join("log"))
             .expect("加载端口转发配置");
+        let ddns = crate::ddns::DdnsManager::load(ConfigStore::new(&dir.0), dir.0.join("log")).expect("加载动态域名配置");
         let state = AppState {
             auth: Arc::new(auth),
             portforward: Arc::new(portforward),
+            ddns: Arc::new(ddns),
+            sysmon: Arc::new(crate::sysmon::SysMonitor::new()),
         };
         let app = build_router(&dir.0, state);
         (dir, app)

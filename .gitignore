@@ -13,5 +13,8 @@
 config/
 **/config/webstudio/
 
+# 运行时数据目录（默认 ./data/config、./data/log，含密码哈希与日志，禁止提交）
+data/
+
 # 临时与日志文件
 *.log

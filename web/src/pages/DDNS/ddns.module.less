@@ -1,0 +1,189 @@
+/* 动态域名页面的表单布局：标签在左，控件在右，保证各弹窗对齐一致。 */
+
+.field {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.label {
+  flex: 0 0 120px;
+  padding-top: 6px;
+  text-align: right;
+  color: var(--td-text-color-primary);
+  font-size: 14px;
+}
+
+.control {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 分组标题，如 “DNS 服务商设置”。 */
+.section {
+  margin: 8px 0 16px;
+  padding: 16px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.sectionTitle {
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+/* 任务编辑弹窗：内容较长时在弹窗内滚动，保证标题与按钮始终可见。 */
+.dialog {
+  :global(.t-dialog__body) {
+    max-height: 78vh;
+    overflow-y: auto;
+  }
+}
+
+.body {
+  padding-right: 4px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+/* 无需配置或需要注意的提示，灰底小字。 */
+.hintBlock {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--td-radius-default);
+}
+
+/* 任务列表页：页面外层与卡片间距。 */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.empty {
+  padding: 40px 0;
+  text-align: center;
+  color: var(--td-text-color-placeholder);
+}
+
+.taskCard {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.taskHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.taskName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.taskMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+}
+
+.taskError {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--td-error-color);
+  background: var(--td-error-color-1);
+  border-radius: var(--td-radius-default);
+  word-break: break-all;
+}
+
+/* 辅助文字：域名与日志中的次要说明。 */
+.hintText {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+/* 错误文字：日志与列表中的失败原因。 */
+.errorText {
+  color: var(--td-error-color);
+  word-break: break-all;
+}
+
+/* 日志表格的单元格排版：多行纵向堆叠，行内不换行。 */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 单行省略：超出宽度截断，完整内容由外层 Tooltip 悬浮展示。 */
+.ellipsis {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 域名结果中的一行：类型、域名、状态、值。 */
+.recordLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 行内可截断的文本段（域名、值），平分剩余宽度。 */
+.recordText {
+  flex: 1 1 0;
+}
+
+/* 整段文本保持单行，如时间。 */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* 不参与收缩的小标签。 */
+.noShrink {
+  flex-shrink: 0;
+}
+
+/* 域名列表中的记录值：限制最大宽度，超出省略（完整值通过悬浮展示）。 */
+.valueCell {
+  max-width: 150px;
+}
+
+/* 等宽字体，用于 IP 与记录值。 */
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}

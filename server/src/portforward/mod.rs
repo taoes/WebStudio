@@ -14,6 +14,7 @@
 //! 对外只暴露 [`PortForwardManager`] 及相关的请求、响应类型。HTTP 层（`api::portforward`）
 //! 只调用管理器的公开方法，不直接使用数据面或存储细节。
 
+mod access_file;
 mod error;
 mod filter;
 mod limit;
@@ -22,6 +23,7 @@ mod model;
 mod net;
 mod runtime;
 mod stats;
+mod stats_file;
 mod store;
 mod tcp;
 mod udp;

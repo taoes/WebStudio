@@ -28,12 +28,12 @@ const placeholder = (title: string, source: string) => () => <Placeholder title=
 const luckyRoutes: IRouter[] = [
   {
     path: '/status',
-    Component: placeholder('总览', '#status'),
+    Component: lazy(() => import('pages/Overview')),
     meta: { title: '总览', Icon: DashboardIcon },
   },
   {
     path: '/log',
-    Component: placeholder('程序日志', '#log'),
+    Component: lazy(() => import('pages/Logs')),
     meta: { title: '程序日志', Icon: FileIcon },
   },
   {
@@ -43,12 +43,12 @@ const luckyRoutes: IRouter[] = [
       {
         path: 'rules',
         Component: lazy(() => import('pages/PortForward/Rules')),
-        meta: { title: '转发规则列表' },
+        meta: { title: '转发规则' },
       },
       {
         path: 'settings',
         Component: lazy(() => import('pages/PortForward/Settings')),
-        meta: { title: '设置' },
+        meta: { title: '转发设置' },
       },
     ],
   },
@@ -59,7 +59,7 @@ const luckyRoutes: IRouter[] = [
       {
         path: 'rules',
         Component: placeholder('反向代理规则列表', '#reverseproxylist'),
-        meta: { title: '反向代理规则列表' },
+        meta: { title: '代理规则' },
       },
     ],
   },
@@ -69,13 +69,13 @@ const luckyRoutes: IRouter[] = [
     children: [
       {
         path: 'tasks',
-        Component: placeholder('动态域名任务列表', '#ddnstasklist'),
-        meta: { title: '动态域名任务列表' },
+        Component: lazy(() => import('pages/DDNS/Tasks')),
+        meta: { title: '域名列表' },
       },
       {
         path: 'settings',
-        Component: placeholder('动态域名设置', '#ddnsset'),
-        meta: { title: '动态域名设置' },
+        Component: lazy(() => import('pages/DDNS/Settings')),
+        meta: { title: '域名设置' },
       },
     ],
   },

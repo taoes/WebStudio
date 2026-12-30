@@ -1,0 +1,470 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  Button,
+  Dialog,
+  Input,
+  InputNumber,
+  MessagePlugin,
+  Popconfirm,
+  Radio,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Textarea,
+} from 'tdesign-react';
+import {
+  ApiNetwork,
+  createTask,
+  defaultTaskSpec,
+  getSettings,
+  IpMode,
+  IpSetting,
+  ProviderKind,
+  RecordSpec,
+  TaskMode,
+  TaskSpec,
+  TaskView,
+  testIp,
+  updateTask,
+  WebhookSetting,
+} from 'services/ddns';
+import Field from '../Field';
+import Style from '../ddns.module.less';
+import { referencesVar } from '../format';
+import { WEBHOOK_PRESETS } from '../presets';
+import RecordForm from './RecordForm';
+
+interface ITaskFormProps {
+  /** 是否显示弹窗。 */
+  visible: boolean;
+  /** 编辑的任务；为 undefined 时表示新增。 */
+  task?: TaskView;
+  /** 关闭弹窗。 */
+  onClose: () => void;
+  /** 保存成功后回调，父组件据此刷新列表。 */
+  onSaved: () => void;
+}
+
+/** 从任务视图中去掉 id、运行状态等字段，得到可编辑的配置。 */
+function toSpec(task?: TaskView): TaskSpec {
+  if (!task) {
+    return JSON.parse(JSON.stringify(defaultTaskSpec)) as TaskSpec;
+  }
+  const { id: _id, running: _running, status: _status, ...spec } = task;
+  return JSON.parse(JSON.stringify(spec)) as TaskSpec;
+}
+
+/** 记录列表中的一行，附带数组下标便于编辑与删除。 */
+interface IRecordRow extends RecordSpec {
+  /** 表格行 key，等于记录在列表中的下标。 */
+  key: number;
+}
+
+/**
+ * 新增 / 编辑动态域名任务的弹窗。
+ * 简易模式只展示常用项；定制模式额外展示 DNS 接口的网络类型与代理、IP 选择规则与查询接口等高级设置。
+ * 是否展示 IPv4 / IPv6 设置取决于模板是否引用了对应变量，与服务端的自动启用规则一致。
+ */
+export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormProps) {
+  const isEdit = Boolean(task);
+  // 每次打开弹窗时由父组件通过 key 重新挂载，因此初始化只在组件创建时执行一次。
+  const [spec, setSpec] = useState<TaskSpec>(() => toSpec(task));
+  const [submitting, setSubmitting] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<{ index?: number } | null>(null);
+  const [globalWebhook, setGlobalWebhook] = useState<boolean | null>(null);
+  const [testing, setTesting] = useState<'ipv4' | 'ipv6' | null>(null);
+  const custom = spec.mode === 'custom';
+
+  // 读取全局 Webhook 开关，仅用于在任务表单里给出提示。
+  useEffect(() => {
+    getSettings()
+      .then((settings) => setGlobalWebhook(settings.webhook_enabled))
+      .catch(() => setGlobalWebhook(null));
+  }, []);
+
+  /** 局部更新任务配置。 */
+  const patch = (changes: Partial<TaskSpec>) => setSpec((prev) => ({ ...prev, ...changes }));
+  /** 局部更新某个协议族的 IP 设置。 */
+  const patchIp = (key: 'ipv4' | 'ipv6', changes: Partial<IpSetting>) =>
+    setSpec((prev) => ({ ...prev, [key]: { ...prev[key], ...changes } }));
+  /** 局部更新 Webhook 设置。 */
+  const patchWebhook = (changes: Partial<WebhookSetting>) =>
+    setSpec((prev) => ({ ...prev, webhook: { ...prev.webhook, ...changes } }));
+
+  // 模板引用的变量决定需要获取哪个协议族的 IP。
+  const texts = [...spec.records.map((record) => record.content), spec.webhook.url, spec.webhook.headers, spec.webhook.body];
+  const needV4 = texts.some((text) => referencesVar(text, 'ipv4Addr'));
+  const needV6 = texts.some((text) => referencesVar(text, 'ipv6Addr'));
+
+  /** 保存记录列表中的一条：下标为空时新增，否则替换。 */
+  const saveRecord = (index: number | undefined, record: RecordSpec) => {
+    setSpec((prev) => {
+      const records = [...prev.records];
+      if (index === undefined) {
+        records.push(record);
+      } else {
+        records[index] = record;
+      }
+      return { ...prev, records };
+    });
+    setEditingRecord(null);
+  };
+
+  /** 删除一条记录。 */
+  const removeRecord = (index: number) => {
+    setSpec((prev) => ({ ...prev, records: prev.records.filter((_, i) => i !== index) }));
+  };
+
+  /** 测试 IP 获取：按当前设置探测一次，结果用消息提示。 */
+  const handleTestIp = async (ipv6: boolean) => {
+    const key = ipv6 ? 'ipv6' : 'ipv4';
+    setTesting(key);
+    try {
+      const ip = await testIp(ipv6, spec[key]);
+      MessagePlugin.success(`探测成功：${ip}`);
+    } catch (err) {
+      MessagePlugin.error(err instanceof Error ? err.message : '探测失败');
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  /** 应用 Webhook 预设：填充方法、请求头、请求体与成功检测设置，接口地址保留由用户填写。 */
+  const applyPreset = (label: string) => {
+    const preset = WEBHOOK_PRESETS.find((item) => item.label === label);
+    if (preset) {
+      patchWebhook(preset.values);
+    }
+  };
+
+  /** 提交：新增或修改，成功后关闭弹窗。 */
+  const handleSubmit = async () => {
+    if (spec.records.length === 0) {
+      MessagePlugin.error('请至少添加一条解析记录');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      if (task) {
+        await updateTask(task.id, spec);
+        MessagePlugin.success('任务已保存');
+      } else {
+        await createTask(spec);
+        MessagePlugin.success('任务已添加');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      MessagePlugin.error(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const rows: IRecordRow[] = spec.records.map((record, index) => ({ ...record, key: index }));
+
+  return (
+    <Dialog
+      header={isEdit ? '修改 DDNS 任务' : 'DDNS 任务添加'}
+      visible={visible}
+      width={780}
+      top="3vh"
+      onClose={onClose}
+      onCancel={onClose}
+      confirmBtn={{ content: isEdit ? '修改任务' : '添加任务', theme: 'primary', loading: submitting }}
+      onConfirm={handleSubmit}
+      cancelBtn="取消"
+      destroyOnClose
+      className={Style.dialog}
+    >
+      <div className={Style.body}>
+         <Section title="任务配置">
+        <Field label="任务名称">
+          <Input value={spec.name} onChange={(value) => patch({ name: String(value) })} placeholder="可以留空" />
+        </Field>
+        <Space>
+        <Field label="任务开关">
+          <Switch value={spec.enabled} onChange={(value) => patch({ enabled: Boolean(value) })} />
+        </Field>
+        <Field label="调试模式">
+          <Switch value={spec.debug} onChange={(value) => patch({ debug: Boolean(value) })} />
+        </Field>
+        </Space>
+        <Field label="操作模式">
+          <Radio.Group value={spec.mode} onChange={(value) => patch({ mode: value as TaskMode })}>
+            <Radio value="simple">简易模式</Radio>
+            <Radio value="custom">定制模式</Radio>
+          </Radio.Group>
+        </Field>
+        </Section>
+
+        <Section title="DNS 服务商设置">
+          <Field label="托管服务商" >
+            <Select
+              value={spec.provider}
+              options={[
+                { label: '阿里云', value: 'aliyun' },
+                { label: 'Cloudflare', value: 'cloudflare' },
+              ]}
+              onChange={(value) => patch({ provider: value as ProviderKind })}
+            />
+          </Field>
+          <Field label="主域名" hint="例如 example.com，记录名将以它为后缀">
+            <Input value={spec.zone} onChange={(value) => patch({ zone: String(value) })} placeholder="example.com" />
+          </Field>
+          {spec.provider === 'aliyun' && (
+            <Field label="AccessKey ID">
+              <Input value={spec.access_key_id} onChange={(value) => patch({ access_key_id: String(value) })} />
+            </Field>
+          )}
+          <Field label={spec.provider === 'cloudflare' ? 'API 令牌' : 'AccessKey Secret'} hint={spec.provider === 'cloudflare' ? '需要有该区域的 DNS 编辑权限' : undefined}>
+            <Input
+              type="password"
+              value={spec.access_key_secret}
+              onChange={(value) => patch({ access_key_secret: String(value) })}
+            />
+          </Field>
+          <Field label="强制同步（秒）" hint="即使 IP 未变化，超过该时间也会重新同步一次，范围 60~86400">
+            <InputNumber value={spec.force_sync_secs} min={60} max={86400} theme="normal" onChange={(value) => patch({ force_sync_secs: Number(value) })} />
+          </Field>
+          <Field label="首次执行延迟（秒）" hint="启动后等待多久再第一次执行，用于等待网络就绪">
+            <InputNumber value={spec.first_delay_secs} min={0} max={3600} theme="normal" onChange={(value) => patch({ first_delay_secs: Number(value) })} />
+          </Field>
+          <Field label="检测周期（秒）" hint="两次检测之间的间隔，范围 30~3600">
+            <InputNumber value={spec.check_interval_secs} min={30} max={3600} theme="normal" onChange={(value) => patch({ check_interval_secs: Number(value) })} />
+          </Field>
+          {custom && (
+            <>
+              <Field label="DNS 接口网络类型" hint="服务商接口调用走 IPv4 还是 IPv6">
+                <Select
+                  value={spec.api_network}
+                  options={[
+                    { label: 'tcp（系统选择）', value: 'tcp' },
+                    { label: 'tcp4', value: 'tcp4' },
+                    { label: 'tcp6', value: 'tcp6' },
+                  ]}
+                  onChange={(value) => patch({ api_network: value as ApiNetwork })}
+                />
+              </Field>
+              <Field label="DNS 接口代理" hint="留空表示不使用代理，支持 http://、https://、socks5://">
+                <Input value={spec.api_proxy} onChange={(value) => patch({ api_proxy: String(value) })} placeholder="不使用代理" />
+              </Field>
+            </>
+          )}
+        </Section>
+
+        {needV4 ? (
+          <IpSection
+            title="IPv4 设置（{ipv4Addr} 已被引用，自动启用）"
+            setting={spec.ipv4}
+            custom={custom}
+            testing={testing === 'ipv4'}
+            onChange={(changes) => patchIp('ipv4', changes)}
+            onTest={() => handleTestIp(false)}
+          />
+        ) : (
+          <Hint text="模板中没有使用 {ipv4Addr}，无需配置 IPv4 获取方式。" />
+        )}
+        {needV6 ? (
+          <IpSection
+            title="IPv6 设置（{ipv6Addr} 已被引用，自动启用）"
+            setting={spec.ipv6}
+            custom={custom}
+            testing={testing === 'ipv6'}
+            onChange={(changes) => patchIp('ipv6', changes)}
+            onTest={() => handleTestIp(true)}
+          />
+        ) : (
+          <Hint text="模板中没有使用 {ipv6Addr}，无需配置 IPv6 获取方式。" />
+        )}
+
+        <Section
+          title="解析记录"
+          action={
+            <Button size="small" theme="primary" variant="outline" onClick={() => setEditingRecord({})}>
+              添加记录
+            </Button>
+          }
+        >
+          {rows.length === 0 ? (
+            <Hint text="还没有解析记录，点击“添加记录”开始配置。" />
+          ) : (
+            <Table
+              rowKey="key"
+              size="small"
+              data={rows}
+              columns={[
+                { colKey: 'remark', title: '备注', width: 110, cell: ({ row }) => row.remark || '—' },
+                {
+                  colKey: 'domains',
+                  title: '记录名',
+                  cell: ({ row }) => row.domains.map((domain) => domain.name).join('、') || '—',
+                },
+                { colKey: 'record_type', title: '类型', width: 80, cell: ({ row }) => <Tag variant="light">{row.record_type}</Tag> },
+                { colKey: 'content', title: '内容', cell: ({ row }) => <code>{row.content}</code> },
+                {
+                  colKey: 'op',
+                  title: '操作',
+                  width: 130,
+                  cell: ({ row }) => (
+                    <Space size={4}>
+                      <Button size="small" variant="text" theme="primary" onClick={() => setEditingRecord({ index: row.key })}>
+                        编辑
+                      </Button>
+                      <Popconfirm content="确认删除这条记录？" onConfirm={() => removeRecord(row.key)}>
+                        <Button size="small" variant="text" theme="danger">
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Section>
+
+        <Section title="Webhook">
+          {globalWebhook === false && (
+            <Hint text="全局 Webhook 当前未开启，即使这里启用也不会发送。可在「动态域名设置」中开启。" />
+          )}
+          <Field label="启用 Webhook">
+            <Switch value={spec.webhook.enabled} onChange={(value) => patchWebhook({ enabled: Boolean(value) })} />
+          </Field>
+          {spec.webhook.enabled && (
+            <>
+              <Field label="变量缺失时跳过" hint="开启后，模板引用的变量（如 IP 获取失败）缺失时不发送，避免把未替换的占位符发出去">
+                <Switch
+                  value={spec.webhook.ignore_missing_var}
+                  onChange={(value) => patchWebhook({ ignore_missing_var: Boolean(value) })}
+                />
+              </Field>
+              <Field label="常见服务商" hint="选择后填充请求方法、请求头与请求体，接口地址仍需自行填写">
+                <Select
+                  placeholder="选择预设（可选）"
+                  clearable
+                  options={WEBHOOK_PRESETS.map((item) => ({ label: item.label, value: item.label }))}
+                  onChange={(value) => applyPreset(String(value ?? ''))}
+                />
+              </Field>
+              <Field label="接口地址" hint="可以使用 {ipv4Addr}、{ipv6Addr}、{domains}、{time} 等变量">
+                <Input value={spec.webhook.url} onChange={(value) => patchWebhook({ url: String(value) })} placeholder="https://" />
+              </Field>
+              <Field label="请求方法">
+                <Select
+                  value={spec.webhook.method}
+                  options={['POST', 'GET', 'PUT', 'PATCH', 'DELETE'].map((item) => ({ label: item, value: item }))}
+                  onChange={(value) => patchWebhook({ method: String(value) })}
+                />
+              </Field>
+              <Field label="请求头" hint="每行一个，格式为 名称: 值">
+                <Textarea value={spec.webhook.headers} onChange={(value) => patchWebhook({ headers: String(value) })} autosize={{ minRows: 2, maxRows: 4 }} />
+              </Field>
+              <Field label="请求体">
+                <Textarea value={spec.webhook.body} onChange={(value) => patchWebhook({ body: String(value) })} autosize={{ minRows: 4, maxRows: 10 }} />
+              </Field>
+              <Field label="重试次数" hint="失败后额外重试的次数，范围 0~10">
+                <InputNumber value={spec.webhook.retries} min={0} max={10} theme="normal" onChange={(value) => patchWebhook({ retries: Number(value) })} />
+              </Field>
+              <Field label="跳过返回内容检测" hint="关闭后，返回内容必须包含下方的成功标识文本才算成功">
+                <Switch
+                  value={spec.webhook.skip_success_check}
+                  onChange={(value) => patchWebhook({ skip_success_check: Boolean(value) })}
+                />
+              </Field>
+              {!spec.webhook.skip_success_check && (
+                <Field label="成功标识">
+                  <Input value={spec.webhook.success_keyword} onChange={(value) => patchWebhook({ success_keyword: String(value) })} />
+                </Field>
+              )}
+            </>
+          )}
+        </Section>
+      </div>
+
+      {editingRecord && (
+        <RecordForm
+          key={editingRecord.index ?? 'new'}
+          visible
+          record={editingRecord.index === undefined ? undefined : spec.records[editingRecord.index]}
+          onClose={() => setEditingRecord(null)}
+          onConfirm={(record) => saveRecord(editingRecord.index, record)}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+/** 表单中的一个分组，带标题与可选的右侧操作。 */
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={Style.section}>
+      <div className={Style.sectionHeader}>
+        <div className={Style.sectionTitle}>{title}</div>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** 灰色提示行。 */
+function Hint({ text }: { text: string }) {
+  return <div className={Style.hintBlock}>{text}</div>;
+}
+
+interface IIpSectionProps {
+  /** 分组标题。 */
+  title: string;
+  /** 当前协议族的 IP 设置。 */
+  setting: IpSetting;
+  /** 是否定制模式（展示选择规则等高级项）。 */
+  custom: boolean;
+  /** 是否正在探测。 */
+  testing: boolean;
+  /** 修改设置。 */
+  onChange: (changes: Partial<IpSetting>) => void;
+  /** 触发探测。 */
+  onTest: () => void;
+}
+
+/** IPv4 / IPv6 的获取设置分组。 */
+function IpSection({ title, setting, custom, testing, onChange, onTest }: IIpSectionProps) {
+  return (
+    <Section title={title}>
+      <Field label="获取公网 IP 方式">
+        <Radio.Group value={setting.mode} onChange={(value) => onChange({ mode: value as IpMode })}>
+          <Radio value="url">通过接口获取</Radio>
+          <Radio value="nic">通过网卡获取</Radio>
+        </Radio.Group>
+      </Field>
+      {setting.mode === 'nic' ? (
+        <Field label="网卡名称" hint="例如 eth0、en0">
+          <Input value={setting.nic} onChange={(value) => onChange({ nic: String(value) })} placeholder="eth0" />
+        </Field>
+      ) : (
+        <Field label="查询接口" hint="每行一个，按顺序尝试；留空使用内置接口">
+          <Textarea
+            value={setting.urls.join('\n')}
+            onChange={(value) => onChange({ urls: String(value).split('\n').map((line) => line.trim()).filter(Boolean) })}
+            autosize={{ minRows: 2, maxRows: 4 }}
+            placeholder="https://6.ipw.cn"
+          />
+        </Field>
+      )}
+      {custom && (
+        <Field label="IP 选择匹配规则" hint="留空取第一个可用地址；填序号（如 2）取第 2 个；其他内容按正则匹配">
+          <Input value={setting.selector} onChange={(value) => onChange({ selector: String(value) })} placeholder="留空" />
+        </Field>
+      )}
+      <Field label="探测">
+        <Button size="small" theme="primary" variant="outline" loading={testing} onClick={onTest}>
+          IP 选择匹配测试
+        </Button>
+      </Field>
+    </Section>
+  );
+}
+

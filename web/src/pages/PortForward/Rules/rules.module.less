@@ -1,0 +1,41 @@
+/* 转发规则列表页：汇总栏与流量、连接列的展示样式。 */
+
+/* 顶部汇总栏：累计流量、规则数量与说明。 */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.summary b {
+  margin-left: 6px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+/* 流量单元格：上行、下行各占一行，数字等宽对齐。 */
+.traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.up {
+  color: var(--td-brand-color);
+}
+
+.down {
+  color: var(--td-success-color);
+}

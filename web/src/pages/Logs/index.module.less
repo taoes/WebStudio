@@ -1,0 +1,82 @@
+/* 程序日志页：日志类型筛选、区块标题、关键词栏与日志表格的样式。 */
+
+/* 日志类型筛选栏：标签与单选按钮组同一行。 */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.filterLabel {
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+}
+
+/* 每个日志区块（端口转发、动态域名）之间的间距。 */
+.section {
+  margin-top: 8px;
+}
+
+/* 区块标题行：左侧标题，右侧可放置下拉筛选。 */
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.sectionTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ruleSelect {
+  width: 260px;
+}
+
+/* 关键词过滤栏，位于表格上方。 */
+.tableToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.hintText {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+.errorText {
+  color: var(--td-error-color);
+  word-break: break-all;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+/* 时间等不希望换行的单元格，保证每行高度一致。 */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* 迷你表格：更小的字号与单元格内边距，让同屏能显示更多行。 */
+.mini :global(.t-table) {
+  font-size: 12px;
+}
+
+.mini :global(.t-table td),
+.mini :global(.t-table th) {
+  padding: 4px 8px;
+}
+
+.mini :global(.t-table__pagination) {
+  padding-top: 8px;
+}

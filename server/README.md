@@ -18,10 +18,25 @@ cd ../server && cargo run
 | --- | --- | --- |
 | `WEBSTUDIO_ADDR` | `127.0.0.1:9409` | 监听地址，设为 `0.0.0.0:9409` 才能被外部访问 |
 | `WEBSTUDIO_WEB_DIR` | `../web/dist` | 前端构建产物目录 |
-| `WEBSTUDIO_CONFIG_DIR` | 程序所在目录下的 `config/webstudio` | TOML 配置文件目录（`auth.toml` 等） |
+| `WEBSTUDIO_CONFIG_DIR` | 程序所在目录下的 `data/config` | TOML 配置文件目录（`auth.toml`、`ddns.toml` 等） |
+| `WEBSTUDIO_LOG_DIR` | 程序所在目录下的 `data/log` | 运行日志目录（动态域名同步日志等，重启后仍保留） |
 | `RUST_LOG` | `webstudio_server=info,tower_http=info` | 日志级别 |
 
-`cargo run` 时程序位于 `target/debug/`，因此配置默认在 `target/debug/config/webstudio/`。发布部署时把可执行文件与 `config/webstudio/` 放在同一目录即可。
+`cargo run` 时程序位于 `target/debug/`，因此默认目录为 `target/debug/data/config/` 与 `target/debug/data/log/`。发布部署时把可执行文件与 `data/` 放在同一目录即可。
+
+### 旧版本配置迁移
+
+旧版本的默认配置目录是 `config/webstudio/`。使用默认配置目录时，若新目录 `data/config/` 中还没有 `auth.toml`，启动时会把旧目录中已有的 `server.toml`、`auth.toml`、`portforward.toml`、`ddns.toml` 复制到新目录，不覆盖已有文件，旧目录原样保留。显式设置 `WEBSTUDIO_CONFIG_DIR` 时不做迁移。
+
+### 配置问题的处理
+
+配置文件中的问题不会阻止服务启动，而是在对应页面顶部给出提示：
+
+- 单个任务或规则无法解析（如缺少必填字段、旧版本格式）：跳过该项，原始内容保留在文件中，保存其他项时也不会被删除。修正文件后重启服务生效。
+- 任务或规则的配置校验失败（如未填写记录名）：保留在列表中但不会启动，可直接在页面编辑修正。
+- `settings` 段无法解析：使用默认设置，保存设置时以新值覆盖。
+- `tasks.list` / `rules.list` 不是数组：本次不加载任何项，且拒绝保存，避免覆盖手工编辑的内容。
+- `*.toml` 本身不是合法 TOML：启动失败，因为无法安全地保留文件内容，需先修正语法。
 
 ## 登录授权
 
@@ -93,6 +108,7 @@ store.set(ConfigModule::Server, "web", &["host"], Value::String("0.0.0.0".into()
 - `GET /api/health`：健康检查，无需登录，返回 `{"ret":0,"status":"ok","version":"..."}`。
 - `/api/auth/*`：登录授权，见上文。
 - `/api/portforward/*`：端口转发，全部需要登录，见下文。
+- `/api/ddns/*`：动态域名，全部需要登录，见下文。
 - 其他未知 `/api/*` 返回 `{"ret":404,"msg":"接口不存在"}`。
 
 ### 端口转发
@@ -103,12 +119,12 @@ store.set(ConfigModule::Server, "web", &["host"], Value::String("0.0.0.0".into()
 |---|---|---|
 | GET | `/api/portforward/settings` | 读取全局设置 |
 | PUT | `/api/portforward/settings` | 保存全局设置，立即对新连接生效 |
-| GET | `/api/portforward/rules` | 规则列表，含运行状态与流量统计 |
+| GET | `/api/portforward/rules` | 规则列表，含运行状态与累计流量（累计值保存在 `data/log/portforward/{id}.stats.json`，约每 10 秒写盘一次，重启后保留）；`warnings` 为配置问题提示 |
 | POST | `/api/portforward/rules` | 新增规则 |
 | PUT | `/api/portforward/rules/{id}` | 修改规则，规则会重新监听 |
 | DELETE | `/api/portforward/rules/{id}` | 删除规则 |
 | POST | `/api/portforward/rules/{id}/enabled` | 启用或停用，请求体 `{"enabled": true}` |
-| GET | `/api/portforward/rules/{id}/logs` | 访问日志，最新在前，仅保存在内存中 |
+| GET | `/api/portforward/rules/{id}/logs` | 访问日志，最新在前；每条实时追加到 `data/log/portforward/{id}.access.jsonl`，重启后保留最近“访问日志保留条数”条，文件超过两倍上限时自动截断 |
 
 规则请求体示例（`networks` 可选 `tcp4`、`tcp6`、`udp4`、`udp6`）：
 
@@ -119,6 +135,36 @@ curl -X POST http://127.0.0.1:9409/api/portforward/rules \
 ```
 
 支持的能力：TCP / UDP 转发、端口区间、监听地址、域名目标、IP 黑白名单（IP 或 CIDR）、单规则与全局连接数上限、单 IP 并发限制、规则级与单连接限速（TCP）、访问日志、流量统计。未实现：防火墙自动放行、TLS 与流加密、多目标轮询。
+
+### 动态域名
+
+配置保存在配置目录的 `ddns.toml`（`[settings]` 全局设置、`[tasks].list` 任务列表），首次启动时若文件不存在则不生成，保存后写入。设计与分层见 `docs/ddns.md`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/ddns/settings` | 读取全局设置（全局 Webhook 开关） |
+| PUT | `/api/ddns/settings` | 保存全局设置 |
+| GET | `/api/ddns/tasks` | 任务列表，含运行状态、IP 与各域名的同步结果；`warnings` 为配置问题提示 |
+| GET | `/api/ddns/tasks/{id}/logs` | 同步日志，最新在前；保存在 `data/log/ddns/{id}.jsonl`，重启后保留，最多 200 条 |
+| PUT | `/api/ddns/tasks/{id}/domains/enabled` | 域名级同步开关，请求体 `{"record","name","enabled"}` |
+| POST | `/api/ddns/tasks/{id}/domains/remove` | 删除域名，请求体 `{"record","name"}`，删除最后一个域名时同时删除该记录 |
+| POST | `/api/ddns/tasks/{id}/domains/sync` | 域名级手动执行，请求体 `{"record","name"}` |
+| POST | `/api/ddns/tasks` | 新增任务，请求体为任务配置 |
+| PUT | `/api/ddns/tasks/{id}` | 修改任务，状态会重置并重新调度 |
+| DELETE | `/api/ddns/tasks/{id}` | 删除任务 |
+| POST | `/api/ddns/tasks/{id}/enabled` | 启用或停用，请求体 `{"enabled": true}` |
+| POST | `/api/ddns/tasks/{id}/sync` | 手动同步，同一任务 15 秒内只能触发一次 |
+| POST | `/api/ddns/ip-test` | IP 选择匹配测试，请求体 `{"ipv6": false, "setting": {...}}`，返回探测到的 IP |
+
+任务请求体示例（阿里云，模板引用 `{ipv6Addr}` 时自动启用 IPv6 获取）：
+
+```bash
+curl -X POST http://127.0.0.1:9409/api/ddns/tasks \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"家庭宽带","zone":"example.com","provider":"aliyun","access_key_id":"...","access_key_secret":"...","records":[{"names":"web\napi","record_type":"AAAA","content":"{ipv6Addr}"}]}'
+```
+
+已实现：阿里云解析（签名、查询、新增、更新，同值跳过）、IP 通过接口或网卡获取、变更检测与强制同步、Webhook（`{变量}` 模板、重试、成功检测）。未实现：Cloudflare 等其他服务商。阿里云接口尚未用真实凭证验证。
 
 接口约定与前端 `src/utils/request.ts` 一致：成功时 `ret` 为 0，失败时 HTTP 状态码与 `ret` 相同，并返回 `msg`。
 
