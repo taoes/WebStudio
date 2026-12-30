@@ -1,5 +1,6 @@
 import React, { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useI18n } from 'i18n';
 import Style from './Menu.module.less';
 
 interface IProps {
@@ -12,6 +13,7 @@ interface IProps {
  */
 export default memo((props: IProps) => {
   const navigate = useNavigate();
+  const { t } = useI18n();
 
   const mark = (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
@@ -38,7 +40,7 @@ export default memo((props: IProps) => {
           <span className={Style.logoText}>
             <span className={Style.logoTitle}>WebStudio</span>
             {/* 灰色 slogan：点明产品的两个特色，速度与安全（安全指访问控制，不是传输加密） */}
-            <span className={Style.logoSlogan}>极速服务，安全护航</span>
+            <span className={Style.logoSlogan}>{t('极速服务，安全护航')}</span>
           </span>
         </span>
       )}

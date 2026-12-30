@@ -32,6 +32,11 @@ export interface IGlobalState {
    * 是否开启跟随系统主题
    */
   systemTheme: boolean;
+  /**
+   * 菜单（侧栏与顶部导航）的配色：明亮或黑暗。为 null 时跟随页面主题 theme。
+   * 持久化在 localStorage 的 MENU_THEME_STORAGE_KEY 键下，缺省或取值非法时为 null。
+   */
+  menuTheme: ETheme | null;
   layout: ELayout;
   isFullPage: boolean;
   showHeader: boolean;
@@ -42,6 +47,21 @@ export interface IGlobalState {
 
 const defaultTheme = ETheme.light;
 
+/** 菜单配色偏好在 localStorage 中的键名。 */
+export const MENU_THEME_STORAGE_KEY = 'webstudio.menuTheme';
+
+/**
+ * 从 localStorage 读取菜单配色。读取失败或取值非法时返回 null（跟随页面主题）。
+ */
+const loadMenuTheme = (): ETheme | null => {
+  try {
+    const saved = window.localStorage.getItem(MENU_THEME_STORAGE_KEY);
+    return saved === ETheme.light || saved === ETheme.dark ? saved : null;
+  } catch {
+    return null;
+  }
+};
+
 const initialState: IGlobalState = {
   loading: true,
   collapsed: window.innerWidth < 1000, // 宽度小于1000 菜单闭合
@@ -49,6 +69,7 @@ const initialState: IGlobalState = {
   version,
   theme: defaultTheme,
   systemTheme: false,
+  menuTheme: loadMenuTheme(),
   layout: ELayout.side,
   isFullPage: false,
   color: defaultColor?.[0],
@@ -129,6 +150,22 @@ const globalSlice = createSlice({
     switchFullPage: (state, action) => {
       state.isFullPage = !!action?.payload;
     },
+    /**
+     * 设置菜单配色并写入 localStorage。传 null 表示跟随页面主题。
+     */
+    switchMenuTheme: (state, action: PayloadAction<ETheme | null>) => {
+      const next = action.payload === ETheme.light || action.payload === ETheme.dark ? action.payload : null;
+      state.menuTheme = next;
+      try {
+        if (next) {
+          window.localStorage.setItem(MENU_THEME_STORAGE_KEY, next);
+        } else {
+          window.localStorage.removeItem(MENU_THEME_STORAGE_KEY);
+        }
+      } catch {
+        // 无法写入时仅影响下次打开的记忆，本次切换仍然生效
+      }
+    },
   },
   extraReducers: () => {},
 });
@@ -145,6 +182,7 @@ export const {
   switchColor,
   switchLayout,
   switchFullPage,
+  switchMenuTheme,
   openSystemTheme,
 } = globalSlice.actions;
 

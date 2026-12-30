@@ -10,11 +10,13 @@ import {
   MessagePlugin,
   type SubmitContext,
 } from 'tdesign-react';
+import { Select } from 'tdesign-react';
 import { BrowseIcon, BrowseOffIcon, LockOnIcon, UserIcon } from 'tdesign-icons-react';
 import { useAppDispatch, useAppSelector } from 'modules/store';
 import { selectGlobal } from 'modules/global';
 import { login } from 'modules/user';
 import { HOME_PATH } from 'utils/auth';
+import { LOCALES, Locale, useI18n } from 'i18n';
 
 import Style from './index.module.less';
 
@@ -37,6 +39,7 @@ export default memo(() => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const formRef = useRef<FormInstanceFunctions>();
+  const { t, locale, setLocale } = useI18n();
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -60,11 +63,11 @@ export default memo(() => {
       } else {
         localStorage.removeItem(REMEMBER_KEY);
       }
-      MessagePlugin.success('登录成功');
+      MessagePlugin.success(t('登录成功'));
       navigate(HOME_PATH, { replace: true });
     } catch (err) {
       // unwrap() 抛出的是序列化后的错误对象，取其 message 展示给用户。
-      const message = (err as { message?: string })?.message || '登录失败';
+      const message = (err as { message?: string })?.message || t('登录失败');
       MessagePlugin.error(message);
     } finally {
       setSubmitting(false);
@@ -75,6 +78,9 @@ export default memo(() => {
 
   return (
     <div className={classnames(Style.loginWrapper, isLight ? Style.light : Style.dark)}>
+      <div className={Style.localeSwitch}>
+        <Select value={locale} options={LOCALES} onChange={(value) => setLocale(value as Locale)} />
+      </div>
       <header className={Style.brand}>
         <span className={Style.mark}>W</span>
         <span className={Style.brandName}>WebStudio</span>
@@ -82,10 +88,10 @@ export default memo(() => {
 
       <div className={Style.loginContainer}>
         <div className={Style.titleContainer}>
-          <h1 className={Style.title}>欢迎登录</h1>
-          <h1 className={Style.title}>WebStudio 管理后台</h1>
+          <h1 className={Style.title}>{t('欢迎登录')}</h1>
+          <h1 className={Style.title}>{t('WebStudio 管理后台')}</h1>
           {/* 灰色 slogan：与侧栏保持一致，点明产品的速度与安全特色 */}
-          <p className={Style.slogan}>极速服务，安全护航</p>
+          <p className={Style.slogan}>{t('极速服务，安全护航')}</p>
         </div>
 
         <Form
@@ -95,15 +101,15 @@ export default memo(() => {
           initialData={{ username: rememberedUsername }}
           onSubmit={onSubmit}
         >
-          <FormItem name='username' rules={[{ required: true, message: '请输入用户名', type: 'error' }]}>
-            <Input size='large' placeholder='请输入用户名' prefixIcon={<UserIcon />} />
+          <FormItem name='username' rules={[{ required: true, message: t('请输入用户名'), type: 'error' }]}>
+            <Input size='large' placeholder={t('请输入用户名')} prefixIcon={<UserIcon />} />
           </FormItem>
-          <FormItem name='password' rules={[{ required: true, message: '请输入密码', type: 'error' }]}>
+          <FormItem name='password' rules={[{ required: true, message: t('请输入密码'), type: 'error' }]}>
             <Input
               size='large'
               type={showPassword ? 'text' : 'password'}
               clearable
-              placeholder='请输入密码'
+              placeholder={t('请输入密码')}
               prefixIcon={<LockOnIcon />}
               suffixIcon={
                 showPassword ? (
@@ -116,12 +122,12 @@ export default memo(() => {
           </FormItem>
           <div className={Style.checkContainer}>
             <Checkbox checked={rememberUsername} onChange={(checked: boolean) => setRememberUsername(checked)}>
-              记住账号
+              {t('记住账号')}
             </Checkbox>
           </div>
           <FormItem className={Style.btnContainer}>
             <Button block size='large' type='submit' loading={submitting}>
-              登录
+              {t('登录')}
             </Button>
           </FormItem>
         </Form>

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { LOGIN_PATH, clearToken, getToken } from './auth';
+import { t } from 'i18n';
 
 /**
  * 与 WebStudio 服务端的接口约定：返回 JSON，`ret === 0` 表示成功，否则 `msg` 为错误信息。
@@ -35,14 +36,14 @@ instance.interceptors.response.use(
         return data;
       }
       // 业务错误：把后端 msg 抛给调用方统一处理
-      return Promise.reject(new Error(data.msg || '请求失败'));
+      return Promise.reject(new Error(data.msg || t('请求失败')));
     }
     // 非约定格式（如纯文本接口）原样返回
     return data;
   },
   (error) => {
     const status = error?.response?.status;
-    const msg = error?.response?.data?.msg || error?.message || '网络请求失败';
+    const msg = error?.response?.data?.msg || error?.message || t('网络请求失败');
     // 401 表示未登录或登录已失效：清除本地登录态并回到登录页。
     // 在登录页本身时不跳转，避免登录失败（同样是 401）时页面刷新。
     if (status === 401 && window.location.pathname !== LOGIN_PATH) {

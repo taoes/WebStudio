@@ -30,6 +30,7 @@ import {
   updateTask,
   WebhookSetting,
 } from 'services/ddns';
+import { useI18n } from 'i18n';
 import Field from '../Field';
 import Style from '../ddns.module.less';
 import { referencesVar } from '../format';
@@ -68,6 +69,7 @@ interface IRecordRow extends RecordSpec {
  * 是否展示 IPv4 / IPv6 设置取决于模板是否引用了对应变量，与服务端的自动启用规则一致。
  */
 export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormProps) {
+  const { t } = useI18n();
   const isEdit = Boolean(task);
   // 每次打开弹窗时由父组件通过 key 重新挂载，因此初始化只在组件创建时执行一次。
   const [spec, setSpec] = useState<TaskSpec>(() => toSpec(task));
@@ -123,9 +125,9 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
     setTesting(key);
     try {
       const ip = await testIp(ipv6, spec[key]);
-      MessagePlugin.success(`探测成功：${ip}`);
+      MessagePlugin.success(t('探测成功：{ip}', { ip }));
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '探测失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('探测失败'));
     } finally {
       setTesting(null);
     }
@@ -142,22 +144,22 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
   /** 提交：新增或修改，成功后关闭弹窗。 */
   const handleSubmit = async () => {
     if (spec.records.length === 0) {
-      MessagePlugin.error('请至少添加一条解析记录');
+      MessagePlugin.error(t('请至少添加一条解析记录'));
       return;
     }
     setSubmitting(true);
     try {
       if (task) {
         await updateTask(task.id, spec);
-        MessagePlugin.success('任务已保存');
+        MessagePlugin.success(t('任务已保存'));
       } else {
         await createTask(spec);
-        MessagePlugin.success('任务已添加');
+        MessagePlugin.success(t('任务已添加'));
       }
       onSaved();
       onClose();
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '保存失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('保存失败'));
     } finally {
       setSubmitting(false);
     }
@@ -167,51 +169,51 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
 
   return (
     <Dialog
-      header={isEdit ? '修改 DDNS 任务' : 'DDNS 任务添加'}
+      header={isEdit ? t('修改 DDNS 任务') : t('DDNS 任务添加')}
       visible={visible}
       width={780}
       top="3vh"
       onClose={onClose}
       onCancel={onClose}
-      confirmBtn={{ content: isEdit ? '修改任务' : '添加任务', theme: 'primary', loading: submitting }}
+      confirmBtn={{ content: isEdit ? t('修改任务') : t('添加任务'), theme: 'primary', loading: submitting }}
       onConfirm={handleSubmit}
-      cancelBtn="取消"
+      cancelBtn={t('取消')}
       destroyOnClose
       className={Style.dialog}
     >
       <div className={Style.body}>
-         <Section title="任务配置">
-        <Field label="任务名称">
-          <Input value={spec.name} onChange={(value) => patch({ name: String(value) })} placeholder="可以留空" />
+         <Section title={t('任务配置')}>
+        <Field label={t('任务名称')}>
+          <Input value={spec.name} onChange={(value) => patch({ name: String(value) })} placeholder={t('可以留空')} />
         </Field>
         <Space>
-        <Field label="任务开关">
+        <Field label={t('任务开关')}>
           <Switch value={spec.enabled} onChange={(value) => patch({ enabled: Boolean(value) })} />
         </Field>
-        <Field label="调试模式">
+        <Field label={t('调试模式')}>
           <Switch value={spec.debug} onChange={(value) => patch({ debug: Boolean(value) })} />
         </Field>
         </Space>
-        <Field label="操作模式">
+        <Field label={t('操作模式')}>
           <Radio.Group value={spec.mode} onChange={(value) => patch({ mode: value as TaskMode })}>
-            <Radio value="simple">简易模式</Radio>
-            <Radio value="custom">定制模式</Radio>
+            <Radio value="simple">{t('简易模式')}</Radio>
+            <Radio value="custom">{t('定制模式')}</Radio>
           </Radio.Group>
         </Field>
         </Section>
 
-        <Section title="DNS 服务商设置">
-          <Field label="托管服务商" >
+        <Section title={t('DNS 服务商设置')}>
+          <Field label={t('托管服务商')} >
             <Select
               value={spec.provider}
               options={[
-                { label: '阿里云', value: 'aliyun' },
+                { label: t('阿里云'), value: 'aliyun' },
                 { label: 'Cloudflare', value: 'cloudflare' },
               ]}
               onChange={(value) => patch({ provider: value as ProviderKind })}
             />
           </Field>
-          <Field label="主域名" hint="例如 example.com，记录名将以它为后缀">
+          <Field label={t('主域名')} hint={t('例如 example.com，记录名将以它为后缀')}>
             <Input value={spec.zone} onChange={(value) => patch({ zone: String(value) })} placeholder="example.com" />
           </Field>
           {spec.provider === 'aliyun' && (
@@ -219,37 +221,37 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
               <Input value={spec.access_key_id} onChange={(value) => patch({ access_key_id: String(value) })} />
             </Field>
           )}
-          <Field label={spec.provider === 'cloudflare' ? 'API 令牌' : 'AccessKey Secret'} hint={spec.provider === 'cloudflare' ? '需要有该区域的 DNS 编辑权限' : undefined}>
+          <Field label={spec.provider === 'cloudflare' ? t('API 令牌') : 'AccessKey Secret'} hint={spec.provider === 'cloudflare' ? t('需要有该区域的 DNS 编辑权限') : undefined}>
             <Input
               type="password"
               value={spec.access_key_secret}
               onChange={(value) => patch({ access_key_secret: String(value) })}
             />
           </Field>
-          <Field label="强制同步（秒）" hint="即使 IP 未变化，超过该时间也会重新同步一次，范围 60~86400">
+          <Field label={t('强制同步（秒）')} hint={t('即使 IP 未变化，超过该时间也会重新同步一次，范围 60~86400')}>
             <InputNumber value={spec.force_sync_secs} min={60} max={86400} theme="normal" onChange={(value) => patch({ force_sync_secs: Number(value) })} />
           </Field>
-          <Field label="首次执行延迟（秒）" hint="启动后等待多久再第一次执行，用于等待网络就绪">
+          <Field label={t('首次执行延迟（秒）')} hint={t('启动后等待多久再第一次执行，用于等待网络就绪')}>
             <InputNumber value={spec.first_delay_secs} min={0} max={3600} theme="normal" onChange={(value) => patch({ first_delay_secs: Number(value) })} />
           </Field>
-          <Field label="检测周期（秒）" hint="两次检测之间的间隔，范围 30~3600">
+          <Field label={t('检测周期（秒）')} hint={t('两次检测之间的间隔，范围 30~3600')}>
             <InputNumber value={spec.check_interval_secs} min={30} max={3600} theme="normal" onChange={(value) => patch({ check_interval_secs: Number(value) })} />
           </Field>
           {custom && (
             <>
-              <Field label="DNS 接口网络类型" hint="服务商接口调用走 IPv4 还是 IPv6">
+              <Field label={t('DNS 接口网络类型')} hint={t('服务商接口调用走 IPv4 还是 IPv6')}>
                 <Select
                   value={spec.api_network}
                   options={[
-                    { label: 'tcp（系统选择）', value: 'tcp' },
+                    { label: t('tcp（系统选择）'), value: 'tcp' },
                     { label: 'tcp4', value: 'tcp4' },
                     { label: 'tcp6', value: 'tcp6' },
                   ]}
                   onChange={(value) => patch({ api_network: value as ApiNetwork })}
                 />
               </Field>
-              <Field label="DNS 接口代理" hint="留空表示不使用代理，支持 http://、https://、socks5://">
-                <Input value={spec.api_proxy} onChange={(value) => patch({ api_proxy: String(value) })} placeholder="不使用代理" />
+              <Field label={t('DNS 接口代理')} hint={t('留空表示不使用代理，支持 http://、https://、socks5://')}>
+                <Input value={spec.api_proxy} onChange={(value) => patch({ api_proxy: String(value) })} placeholder={t('不使用代理')} />
               </Field>
             </>
           )}
@@ -257,7 +259,7 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
 
         {needV4 ? (
           <IpSection
-            title="IPv4 设置（{ipv4Addr} 已被引用，自动启用）"
+            title={t('IPv4 设置（{ipv4Addr} 已被引用，自动启用）')}
             setting={spec.ipv4}
             custom={custom}
             testing={testing === 'ipv4'}
@@ -265,11 +267,11 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
             onTest={() => handleTestIp(false)}
           />
         ) : (
-          <Hint text="模板中没有使用 {ipv4Addr}，无需配置 IPv4 获取方式。" />
+          <Hint text={t('模板中没有使用 {ipv4Addr}，无需配置 IPv4 获取方式。')} />
         )}
         {needV6 ? (
           <IpSection
-            title="IPv6 设置（{ipv6Addr} 已被引用，自动启用）"
+            title={t('IPv6 设置（{ipv6Addr} 已被引用，自动启用）')}
             setting={spec.ipv6}
             custom={custom}
             testing={testing === 'ipv6'}
@@ -277,45 +279,45 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
             onTest={() => handleTestIp(true)}
           />
         ) : (
-          <Hint text="模板中没有使用 {ipv6Addr}，无需配置 IPv6 获取方式。" />
+          <Hint text={t('模板中没有使用 {ipv6Addr}，无需配置 IPv6 获取方式。')} />
         )}
 
         <Section
-          title="解析记录"
+          title={t('解析记录')}
           action={
             <Button size="small" theme="primary" variant="outline" onClick={() => setEditingRecord({})}>
-              添加记录
+              {t('添加记录')}
             </Button>
           }
         >
           {rows.length === 0 ? (
-            <Hint text="还没有解析记录，点击“添加记录”开始配置。" />
+            <Hint text={t('还没有解析记录，点击“添加记录”开始配置。')} />
           ) : (
             <Table
               rowKey="key"
               size="small"
               data={rows}
               columns={[
-                { colKey: 'remark', title: '备注', width: 110, cell: ({ row }) => row.remark || '—' },
+                { colKey: 'remark', title: t('备注'), width: 110, cell: ({ row }) => row.remark || '—' },
                 {
                   colKey: 'domains',
-                  title: '记录名',
+                  title: t('记录名'),
                   cell: ({ row }) => row.domains.map((domain) => domain.name).join('、') || '—',
                 },
-                { colKey: 'record_type', title: '类型', width: 80, cell: ({ row }) => <Tag variant="light">{row.record_type}</Tag> },
-                { colKey: 'content', title: '内容', cell: ({ row }) => <code>{row.content}</code> },
+                { colKey: 'record_type', title: t('类型'), width: 80, cell: ({ row }) => <Tag variant="light">{row.record_type}</Tag> },
+                { colKey: 'content', title: t('内容'), cell: ({ row }) => <code>{row.content}</code> },
                 {
                   colKey: 'op',
-                  title: '操作',
+                  title: t('操作'),
                   width: 130,
                   cell: ({ row }) => (
                     <Space size={4}>
                       <Button size="small" variant="text" theme="primary" onClick={() => setEditingRecord({ index: row.key })}>
-                        编辑
+                        {t('编辑')}
                       </Button>
-                      <Popconfirm content="确认删除这条记录？" onConfirm={() => removeRecord(row.key)}>
+                      <Popconfirm content={t('确认删除这条记录？')} onConfirm={() => removeRecord(row.key)}>
                         <Button size="small" variant="text" theme="danger">
-                          删除
+                          {t('删除')}
                         </Button>
                       </Popconfirm>
                     </Space>
@@ -328,54 +330,54 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
 
         <Section title="Webhook">
           {globalWebhook === false && (
-            <Hint text="全局 Webhook 当前未开启，即使这里启用也不会发送。可在「动态域名设置」中开启。" />
+            <Hint text={t('全局 Webhook 当前未开启，即使这里启用也不会发送。可在「动态域名设置」中开启。')} />
           )}
-          <Field label="启用 Webhook">
+          <Field label={t('启用 Webhook')}>
             <Switch value={spec.webhook.enabled} onChange={(value) => patchWebhook({ enabled: Boolean(value) })} />
           </Field>
           {spec.webhook.enabled && (
             <>
-              <Field label="变量缺失时跳过" hint="开启后，模板引用的变量（如 IP 获取失败）缺失时不发送，避免把未替换的占位符发出去">
+              <Field label={t('变量缺失时跳过')} hint={t('开启后，模板引用的变量（如 IP 获取失败）缺失时不发送，避免把未替换的占位符发出去')}>
                 <Switch
                   value={spec.webhook.ignore_missing_var}
                   onChange={(value) => patchWebhook({ ignore_missing_var: Boolean(value) })}
                 />
               </Field>
-              <Field label="常见服务商" hint="选择后填充请求方法、请求头与请求体，接口地址仍需自行填写">
+              <Field label={t('常见服务商')} hint={t('选择后填充请求方法、请求头与请求体，接口地址仍需自行填写')}>
                 <Select
-                  placeholder="选择预设（可选）"
+                  placeholder={t('选择预设（可选）')}
                   clearable
-                  options={WEBHOOK_PRESETS.map((item) => ({ label: item.label, value: item.label }))}
+                  options={WEBHOOK_PRESETS.map((item) => ({ label: t(item.label), value: item.label }))}
                   onChange={(value) => applyPreset(String(value ?? ''))}
                 />
               </Field>
-              <Field label="接口地址" hint="可以使用 {ipv4Addr}、{ipv6Addr}、{domains}、{time} 等变量">
+              <Field label={t('接口地址')} hint={t('可以使用 {ipv4Addr}、{ipv6Addr}、{domains}、{time} 等变量')}>
                 <Input value={spec.webhook.url} onChange={(value) => patchWebhook({ url: String(value) })} placeholder="https://" />
               </Field>
-              <Field label="请求方法">
+              <Field label={t('请求方法')}>
                 <Select
                   value={spec.webhook.method}
                   options={['POST', 'GET', 'PUT', 'PATCH', 'DELETE'].map((item) => ({ label: item, value: item }))}
                   onChange={(value) => patchWebhook({ method: String(value) })}
                 />
               </Field>
-              <Field label="请求头" hint="每行一个，格式为 名称: 值">
+              <Field label={t('请求头')} hint={t('每行一个，格式为 名称: 值')}>
                 <Textarea value={spec.webhook.headers} onChange={(value) => patchWebhook({ headers: String(value) })} autosize={{ minRows: 2, maxRows: 4 }} />
               </Field>
-              <Field label="请求体">
+              <Field label={t('请求体')}>
                 <Textarea value={spec.webhook.body} onChange={(value) => patchWebhook({ body: String(value) })} autosize={{ minRows: 4, maxRows: 10 }} />
               </Field>
-              <Field label="重试次数" hint="失败后额外重试的次数，范围 0~10">
+              <Field label={t('重试次数')} hint={t('失败后额外重试的次数，范围 0~10')}>
                 <InputNumber value={spec.webhook.retries} min={0} max={10} theme="normal" onChange={(value) => patchWebhook({ retries: Number(value) })} />
               </Field>
-              <Field label="跳过返回内容检测" hint="关闭后，返回内容必须包含下方的成功标识文本才算成功">
+              <Field label={t('跳过返回内容检测')} hint={t('关闭后，返回内容必须包含下方的成功标识文本才算成功')}>
                 <Switch
                   value={spec.webhook.skip_success_check}
                   onChange={(value) => patchWebhook({ skip_success_check: Boolean(value) })}
                 />
               </Field>
               {!spec.webhook.skip_success_check && (
-                <Field label="成功标识">
+                <Field label={t('成功标识')}>
                   <Input value={spec.webhook.success_keyword} onChange={(value) => patchWebhook({ success_keyword: String(value) })} />
                 </Field>
               )}
@@ -397,7 +399,7 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
   );
 }
 
-/** 表单中的一个分组，带标题与可选的右侧操作。 */
+/** 表单中的一个分组，带标题与可选的右侧操作。标题由调用方翻译后传入。 */
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className={Style.section}>
@@ -410,7 +412,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-/** 灰色提示行。 */
+/** 灰色提示行。文字由调用方翻译后传入。 */
 function Hint({ text }: { text: string }) {
   return <div className={Style.hintBlock}>{text}</div>;
 }
@@ -432,20 +434,21 @@ interface IIpSectionProps {
 
 /** IPv4 / IPv6 的获取设置分组。 */
 function IpSection({ title, setting, custom, testing, onChange, onTest }: IIpSectionProps) {
+  const { t } = useI18n();
   return (
     <Section title={title}>
-      <Field label="获取公网 IP 方式">
+      <Field label={t('获取公网 IP 方式')}>
         <Radio.Group value={setting.mode} onChange={(value) => onChange({ mode: value as IpMode })}>
-          <Radio value="url">通过接口获取</Radio>
-          <Radio value="nic">通过网卡获取</Radio>
+          <Radio value="url">{t('通过接口获取')}</Radio>
+          <Radio value="nic">{t('通过网卡获取')}</Radio>
         </Radio.Group>
       </Field>
       {setting.mode === 'nic' ? (
-        <Field label="网卡名称" hint="例如 eth0、en0">
+        <Field label={t('网卡名称')} hint={t('例如 eth0、en0')}>
           <Input value={setting.nic} onChange={(value) => onChange({ nic: String(value) })} placeholder="eth0" />
         </Field>
       ) : (
-        <Field label="查询接口" hint="每行一个，按顺序尝试；留空使用内置接口">
+        <Field label={t('查询接口')} hint={t('每行一个，按顺序尝试；留空使用内置接口')}>
           <Textarea
             value={setting.urls.join('\n')}
             onChange={(value) => onChange({ urls: String(value).split('\n').map((line) => line.trim()).filter(Boolean) })}
@@ -455,16 +458,15 @@ function IpSection({ title, setting, custom, testing, onChange, onTest }: IIpSec
         </Field>
       )}
       {custom && (
-        <Field label="IP 选择匹配规则" hint="留空取第一个可用地址；填序号（如 2）取第 2 个；其他内容按正则匹配">
-          <Input value={setting.selector} onChange={(value) => onChange({ selector: String(value) })} placeholder="留空" />
+        <Field label={t('IP 选择匹配规则')} hint={t('留空取第一个可用地址；填序号（如 2）取第 2 个；其他内容按正则匹配')}>
+          <Input value={setting.selector} onChange={(value) => onChange({ selector: String(value) })} placeholder={t('留空')} />
         </Field>
       )}
-      <Field label="探测">
+      <Field label={t('探测')}>
         <Button size="small" theme="primary" variant="outline" loading={testing} onClick={onTest}>
-          IP 选择匹配测试
+          {t('IP 选择匹配测试')}
         </Button>
       </Field>
     </Section>
   );
 }
-

@@ -1,12 +1,14 @@
 import React, { memo, useEffect, useState } from 'react';
 import { Button, Card, Divider, InputNumber, MessagePlugin, Space, Switch } from 'tdesign-react';
 import { getSettings, saveSettings, Settings } from 'services/portforward';
+import { useI18n } from 'i18n';
 
 /**
  * 端口转发设置页：全局开关、全局数量与连接上限、单 IP 限制。
  * 保存后立即对新连接生效，无需重启规则。
  */
 export default memo(() => {
+  const { t } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -27,24 +29,24 @@ export default memo(() => {
     try {
       const saved = await saveSettings(settings);
       setSettings(saved);
-      MessagePlugin.success('设置已保存');
+      MessagePlugin.success(t('设置已保存'));
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '保存设置失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('保存设置失败'));
     } finally {
       setSaving(false);
     }
   };
 
   if (!settings) {
-    return <Card bordered>正在加载设置…</Card>;
+    return <Card bordered>{t('正在加载设置…')}</Card>;
   }
 
   return (
-    <Card bordered title='端口转发设置'>
-      <Row label='全局开关' hint='关闭后所有端口转发规则都会失效'>
+    <Card bordered title={t('端口转发设置')}>
+      <Row label={t('全局开关')} hint={t('关闭后所有端口转发规则都会失效')}>
         <Switch value={settings.enabled} onChange={(value) => patch({ enabled: value })} />
       </Row>
-      <Row label='全局端口转发数量限制' hint='范围 1-1024'>
+      <Row label={t('全局端口转发数量限制')} hint={t('范围 1-1024')}>
         <InputNumber
           value={settings.max_listeners}
           min={1}
@@ -52,7 +54,7 @@ export default memo(() => {
           onChange={(value) => patch({ max_listeners: Number(value) || 1 })}
         />
       </Row>
-      <Row label='全局 TCP 最大并发连接数' hint='范围 1-4096'>
+      <Row label={t('全局 TCP 最大并发连接数')} hint={t('范围 1-4096')}>
         <InputNumber
           value={settings.max_tcp_connections}
           min={1}
@@ -60,7 +62,7 @@ export default memo(() => {
           onChange={(value) => patch({ max_tcp_connections: Number(value) || 1 })}
         />
       </Row>
-      <Row label='全局 UDP 最大会话数' hint='范围 1-1024'>
+      <Row label={t('全局 UDP 最大会话数')} hint={t('范围 1-1024')}>
         <InputNumber
           value={settings.max_udp_sessions}
           min={1}
@@ -69,11 +71,11 @@ export default memo(() => {
         />
       </Row>
 
-      <Divider align='left'>全局单 IP 限制</Divider>
-      <Row label='单 IP TCP 并发连接数限制'>
+      <Divider align='left'>{t('全局单 IP 限制')}</Divider>
+      <Row label={t('单 IP TCP 并发连接数限制')}>
         <Switch value={settings.per_ip_limit_enabled} onChange={(value) => patch({ per_ip_limit_enabled: value })} />
       </Row>
-      <Row label='单 IP 最大并发连接数' hint='范围 1-512，仅在开启限制时生效'>
+      <Row label={t('单 IP 最大并发连接数')} hint={t('范围 1-512，仅在开启限制时生效')}>
         <InputNumber
           value={settings.per_ip_max_connections}
           min={1}
@@ -85,7 +87,7 @@ export default memo(() => {
 
       <Space style={{ marginTop: 16 }}>
         <Button theme='primary' loading={saving} onClick={handleSave}>
-          保存修改
+          {t('保存修改')}
         </Button>
       </Space>
     </Card>

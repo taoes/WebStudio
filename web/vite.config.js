@@ -24,6 +24,7 @@ export default (params) => {
         services: path.resolve(__dirname, './src/services'),
         router: path.resolve(__dirname, './src/router'),
         hooks: path.resolve(__dirname, './src/hooks'),
+        i18n: path.resolve(__dirname, './src/i18n'),
         types: path.resolve(__dirname, './src/types'),
       },
     },

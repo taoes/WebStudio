@@ -3,6 +3,7 @@ import { Drawer, Layout } from 'tdesign-react';
 import throttle from 'lodash/throttle';
 import { useAppSelector, useAppDispatch } from 'modules/store';
 import { selectGlobal, toggleSetting, toggleMenu, ELayout, switchTheme } from 'modules/global';
+import { useI18n } from 'i18n';
 import Setting from './components/Setting';
 import AppLayout from './components/AppLayout';
 import Style from './index.module.less';
@@ -10,6 +11,7 @@ import Style from './index.module.less';
 export default memo(() => {
   const globalState = useAppSelector(selectGlobal);
   const dispatch = useAppDispatch();
+  const { t } = useI18n();
 
   const AppContainer = AppLayout[globalState.isFullPage ? ELayout.fullPage : globalState.layout];
 
@@ -36,7 +38,7 @@ export default memo(() => {
         visible={globalState.setting}
         size='458px'
         footer={false}
-        header='页面配置'
+        header={t('页面配置')}
         onClose={() => dispatch(toggleSetting())}
       >
         <Setting />

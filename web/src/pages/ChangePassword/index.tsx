@@ -5,6 +5,7 @@ import { useAppDispatch } from 'modules/store';
 import { clearSession } from 'modules/user';
 import { post } from 'utils/request';
 import { LOGIN_PATH } from 'utils/auth';
+import { useI18n } from 'i18n';
 
 import Style from './index.module.less';
 
@@ -30,6 +31,7 @@ export default memo(() => {
   const navigate = useNavigate();
   const formRef = useRef<FormInstanceFunctions>();
   const [submitting, setSubmitting] = useState(false);
+  const { t } = useI18n();
 
   const onSubmit = async (ctx: SubmitContext) => {
     if (ctx.validateResult !== true) {
@@ -40,11 +42,11 @@ export default memo(() => {
       return;
     }
     if (values.newPassword !== values.confirmPassword) {
-      MessagePlugin.error('两次输入的新密码不一致');
+      MessagePlugin.error(t('两次输入的新密码不一致'));
       return;
     }
     if (values.newPassword === values.oldPassword) {
-      MessagePlugin.error('新密码不能与原密码相同');
+      MessagePlugin.error(t('新密码不能与原密码相同'));
       return;
     }
 
@@ -54,44 +56,52 @@ export default memo(() => {
         old_password: values.oldPassword,
         new_password: values.newPassword,
       });
-      MessagePlugin.success('密码已修改，请使用新密码重新登录');
+      MessagePlugin.success(t('密码已修改，请使用新密码重新登录'));
       dispatch(clearSession());
       navigate(LOGIN_PATH, { replace: true });
     } catch (err) {
       // 原密码错误、新密码不合规等业务错误，展示服务端返回的提示
-      MessagePlugin.error(err instanceof Error ? err.message : '修改密码失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('修改密码失败'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Card title='修改密码' bordered>
+    <Card title={t('修改密码')} bordered>
       <Form ref={formRef} className={Style.form} labelWidth={120} onSubmit={onSubmit}>
-        <FormItem label='原密码' name='oldPassword' rules={[{ required: true, message: '请输入原密码', type: 'error' }]}>
-          <Input type='password' clearable placeholder='请输入原密码' />
+        <FormItem
+          label={t('原密码')}
+          name='oldPassword'
+          rules={[{ required: true, message: t('请输入原密码'), type: 'error' }]}
+        >
+          <Input type='password' clearable placeholder={t('请输入原密码')} />
         </FormItem>
         <FormItem
-          label='新密码'
+          label={t('新密码')}
           name='newPassword'
           rules={[
-            { required: true, message: '请输入新密码', type: 'error' },
-            { min: MIN_PASSWORD_LEN, message: `新密码至少 ${MIN_PASSWORD_LEN} 位`, type: 'error' },
-            { max: MAX_PASSWORD_LEN, message: `新密码不能超过 ${MAX_PASSWORD_LEN} 位`, type: 'error' },
+            { required: true, message: t('请输入新密码'), type: 'error' },
+            { min: MIN_PASSWORD_LEN, message: t('新密码至少 {n} 位', { n: MIN_PASSWORD_LEN }), type: 'error' },
+            { max: MAX_PASSWORD_LEN, message: t('新密码不能超过 {n} 位', { n: MAX_PASSWORD_LEN }), type: 'error' },
           ]}
         >
-          <Input type='password' clearable placeholder={`${MIN_PASSWORD_LEN} 到 ${MAX_PASSWORD_LEN} 个字符`} />
+          <Input
+            type='password'
+            clearable
+            placeholder={t('{min} 到 {max} 个字符', { min: MIN_PASSWORD_LEN, max: MAX_PASSWORD_LEN })}
+          />
         </FormItem>
         <FormItem
-          label='确认新密码'
+          label={t('确认新密码')}
           name='confirmPassword'
-          rules={[{ required: true, message: '请再次输入新密码', type: 'error' }]}
+          rules={[{ required: true, message: t('请再次输入新密码'), type: 'error' }]}
         >
-          <Input type='password' clearable placeholder='再次输入新密码' />
+          <Input type='password' clearable placeholder={t('再次输入新密码')} />
         </FormItem>
         <FormItem>
           <Button type='submit' theme='primary' loading={submitting}>
-            确认修改
+            {t('确认修改')}
           </Button>
         </FormItem>
       </Form>

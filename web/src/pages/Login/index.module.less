@@ -5,6 +5,16 @@
   background-size: cover;
   background-position: 100%;
   position: relative;
+
+  /* 右上角语言切换：登录页没有顶栏，因此单独放置，未登录也能切换语言 */
+  .localeSwitch {
+    position: absolute;
+    top: 16px;
+    right: 24px;
+    width: 132px;
+    z-index: 1;
+  }
+
   &.dark {
     background-color: var(--td-bg-color-page);
     background-image: url('assets/image/assets-login-bg-black.png');

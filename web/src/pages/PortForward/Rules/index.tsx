@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, MessagePlugin, Popconfirm, Space, Switch, Table, Tag, Tooltip } from 'tdesign-react';
 import { deleteRule, listRules, RuleView, setRuleEnabled } from 'services/portforward';
+import { useI18n } from 'i18n';
 import { formatBytes, STATUS_TEXT } from '../format';
 import LogDialog from './LogDialog';
 import RuleForm from './RuleForm';
@@ -14,6 +15,7 @@ const REFRESH_INTERVAL = 5000;
  * 列表每 5 秒自动刷新一次；操作成功后立即刷新。
  */
 export default memo(() => {
+  const { t } = useI18n();
   const [rules, setRules] = useState<RuleView[]>([]);
   // 加载配置时发现的问题，非空时在页面顶部提示用户修正 portforward.toml。
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -32,9 +34,9 @@ export default memo(() => {
       setRules(result.list);
       setWarnings(result.warnings);
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '读取规则失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('读取规则失败'));
     }
-  }, []);
+  }, [t]);
 
   // 首次进入加载一次，之后定时刷新统计。
   useEffect(() => {
@@ -62,7 +64,7 @@ export default memo(() => {
       await setRuleEnabled(rule.id, enabled);
       await refresh();
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '切换失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('切换失败'));
     } finally {
       setToggling(null);
     }
@@ -71,10 +73,10 @@ export default memo(() => {
   const handleDelete = async (rule: RuleView) => {
     try {
       await deleteRule(rule.id);
-      MessagePlugin.success('规则已删除');
+      MessagePlugin.success(t('规则已删除'));
       await refresh();
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '删除失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('删除失败'));
     }
   };
 
@@ -85,7 +87,7 @@ export default memo(() => {
         theme="warning"
         message={
           <>
-            <div>{`portforward.toml 存在 ${warnings.length} 处问题（已跳过，原始内容保留在文件中），请修正后重启服务：`}</div>
+            <div>{t('portforward.toml 存在 {n} 处问题（已跳过，原始内容保留在文件中），请修正后重启服务：', { n: warnings.length })}</div>
             {warnings.map((warning) => (
               <div key={warning}>{warning}</div>
             ))}
@@ -95,40 +97,40 @@ export default memo(() => {
     )}
     <Card
       bordered
-      title='转发规则列表'
+      title={t('转发规则列表')}
       actions={
         <Space>
           <Button variant='outline' onClick={() => refresh()}>
-            刷新
+            {t('刷新')}
           </Button>
           <Button theme='primary' onClick={openCreate}>
-            添加转发规则
+            {t('添加转发规则')}
           </Button>
         </Space>
       }
     >
       <div className={Style.summary}>
         <span>
-          累计上行<b className={Style.up}>{formatBytes(rules.reduce((sum, rule) => sum + rule.upload_bytes, 0))}</b>
+          {t('累计上行')}<b className={Style.up}>{formatBytes(rules.reduce((sum, rule) => sum + rule.upload_bytes, 0))}</b>
         </span>
         <span>
-          累计下行<b className={Style.down}>{formatBytes(rules.reduce((sum, rule) => sum + rule.download_bytes, 0))}</b>
+          {t('累计下行')}<b className={Style.down}>{formatBytes(rules.reduce((sum, rule) => sum + rule.download_bytes, 0))}</b>
         </span>
         <span>
-          规则 {rules.length} 条，运行中 {rules.filter((rule) => rule.status === 'running').length} 条
+          {t('规则 {total} 条，运行中 {running} 条', { total: rules.length, running: rules.filter((rule) => rule.status === 'running').length })}
         </span>
-        <span className={Style.hint}>流量约每 10 秒保存一次，重启后保留</span>
+        <span className={Style.hint}>{t('流量约每 10 秒保存一次，重启后保留')}</span>
       </div>
       <Table
         rowKey='id'
         size='small'
         loading={loading}
         data={rules}
-        empty='暂无转发规则，点击「添加转发规则」开始配置'
+        empty={t('暂无转发规则，点击「添加转发规则」开始配置')}
         columns={[
           {
             colKey: 'networks',
-            title: '转发类型',
+            title: t('转发类型'),
             width: 150,
             cell: ({ row }) => (
               <Space size={4}>
@@ -140,10 +142,10 @@ export default memo(() => {
               </Space>
             ),
           },
-          { colKey: 'name', title: '名称', width: 140, cell: ({ row }) => row.name || '-' },
+          { colKey: 'name', title: t('名称'), width: 140, cell: ({ row }) => row.name || '-' },
           {
             colKey: 'status',
-            title: '运行状态',
+            title: t('运行状态'),
             width: 120,
             cell: ({ row }) => {
               const view = STATUS_TEXT[row.status];
@@ -158,7 +160,7 @@ export default memo(() => {
           },
           {
             colKey: 'enabled',
-            title: '启用',
+            title: t('启用'),
             width: 80,
             cell: ({ row }) => (
               <Switch
@@ -170,19 +172,19 @@ export default memo(() => {
           },
           {
             colKey: 'listen',
-            title: '监听',
+            title: t('监听'),
             width: 170,
-            cell: ({ row }) => `${row.listen_addr || '所有地址'} : ${row.listen_ports}`,
+            cell: ({ row }) => `${row.listen_addr || t('所有地址')} : ${row.listen_ports}`,
           },
           {
             colKey: 'target',
-            title: '目标',
+            title: t('目标'),
             width: 180,
             cell: ({ row }) => `${row.target_host} : ${row.target_port}`,
           },
           {
             colKey: 'traffic',
-            title: '累计流量',
+            title: t('累计流量'),
             width: 150,
             cell: ({ row }) => (
               <div className={Style.traffic}>
@@ -193,7 +195,7 @@ export default memo(() => {
           },
           {
             colKey: 'connections',
-            title: '当前连接',
+            title: t('当前连接'),
             width: 170,
             cell: ({ row }) => (
               <Space size={4}>
@@ -208,20 +210,20 @@ export default memo(() => {
           },
           {
             colKey: 'operation',
-            title: '操作',
+            title: t('操作'),
             fixed: 'right',
             width: 200,
             cell: ({ row }) => (
               <Space size={4}>
                 <Button size='small' variant='text' theme='primary' onClick={() => openEdit(row)}>
-                  编辑
+                  {t('编辑')}
                 </Button>
                 <Button size='small' variant='text' onClick={() => setLogRule(row)}>
-                  日志
+                  {t('日志')}
                 </Button>
-                <Popconfirm content={`确认删除规则「${row.name || row.id}」？`} onConfirm={() => handleDelete(row)}>
+                <Popconfirm content={t('确认删除规则「{name}」？', { name: row.name || row.id })} onConfirm={() => handleDelete(row)}>
                   <Button size='small' variant='text' theme='danger'>
-                    删除
+                    {t('删除')}
                   </Button>
                 </Popconfirm>
               </Space>

@@ -47,6 +47,39 @@
   white-space: nowrap;
 }
 
+/*
+ * 菜单配色的文字颜色需要显式指定：页面主题与菜单主题可以不同（如浅色页面 + 黑暗菜单），
+ * 若沿用页面的 --td-text-color-* 变量，文字会与菜单背景同色而不可见。
+ */
+.menuLight {
+  .menuTip {
+    color: rgba(0, 0, 0, 0.6);
+    opacity: 1;
+  }
+  .logoTitle {
+    color: rgba(0, 0, 0, 0.9);
+  }
+  .logoSlogan {
+    color: rgba(0, 0, 0, 0.45);
+  }
+}
+
+.menuDark {
+  .menuTip {
+    color: rgba(255, 255, 255, 0.6);
+    opacity: 1;
+  }
+  .menuLogo {
+    color: #ffffff;
+  }
+  .logoTitle {
+    color: #ffffff;
+  }
+  .logoSlogan {
+    color: rgba(255, 255, 255, 0.55);
+  }
+}
+
 .menuMiniLogo {
   width: 28px;
   height: 28px;

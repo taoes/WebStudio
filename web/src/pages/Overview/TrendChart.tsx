@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from 'i18n';
 import Style from './Overview.module.less';
 
 /** 趋势图的一条曲线。 */
@@ -74,6 +75,7 @@ export function niceMax(value: number): number {
  * 横轴按时间等比例排列，纵轴从 0 开始；数值超出上限时截断到顶部。
  */
 export default function TrendChart({ times, series, yMax, yFormat, height = 200 }: ITrendChartProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FALLBACK_WIDTH);
 
@@ -138,7 +140,7 @@ export default function TrendChart({ times, series, yMax, yFormat, height = 200 
     <div ref={containerRef} className={Style.chart}>
       {times.length === 0 ? (
         <div className={Style.chartEmpty} style={{ height }}>
-          采集中，稍后显示趋势
+          {t('采集中，稍后显示趋势')}
         </div>
       ) : (
         <>
@@ -150,7 +152,7 @@ export default function TrendChart({ times, series, yMax, yFormat, height = 200 
               </span>
             ))}
           </div>
-          <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className={Style.svg} role="img" aria-label="趋势图">
+          <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className={Style.svg} role="img" aria-label={t('趋势图')}>
             {layout.yTicks.map((tick) => (
               <g key={tick.y}>
                 <line x1={MARGIN_LEFT} x2={width - MARGIN_RIGHT} y1={tick.y} y2={tick.y} className={Style.grid} />

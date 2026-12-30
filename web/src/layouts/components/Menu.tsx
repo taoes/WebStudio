@@ -1,10 +1,12 @@
 import React, { memo, useState } from 'react';
+import classnames from 'classnames';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Menu, MenuValue } from 'tdesign-react';
 import router, { IRouter } from 'router';
 import { resolve } from 'utils/path';
 import { useAppSelector } from 'modules/store';
 import { selectGlobal } from 'modules/global';
+import { useI18n } from 'i18n';
 import MenuLogo from './MenuLogo';
 import Style from './Menu.module.less';
 
@@ -15,7 +17,11 @@ interface IMenuProps {
   showOperation?: boolean;
 }
 
-const renderMenuItems = (menu: IRouter[], parentPath = '') => {
+/**
+ * 渲染菜单项。菜单文字在路由表中以中文保存，这里用传入的 translate 在渲染时翻译，
+ * 以便切换语言后菜单立即更新。
+ */
+const renderMenuItems = (menu: IRouter[], translate: (key: string) => string, parentPath = '') => {
   const navigate = useNavigate();
   return menu.map((item) => {
     const { children, meta, path } = item;
@@ -25,7 +31,8 @@ const renderMenuItems = (menu: IRouter[], parentPath = '') => {
       return null;
     }
 
-    const { Icon, title, single } = meta;
+    const { Icon, title: rawTitle, single } = meta;
+    const title = translate(rawTitle ?? '');
     const routerPath = resolve(parentPath, path);
 
     if (!children || children.length === 0) {
@@ -44,7 +51,6 @@ const renderMenuItems = (menu: IRouter[], parentPath = '') => {
     if (single && children?.length > 0) {
       const firstChild = children[0];
       if (firstChild?.meta && !firstChild?.meta?.hidden) {
-        const { Icon, title } = meta;
         const singlePath = resolve(resolve(parentPath, path), firstChild.path);
         return (
           <MenuItem
@@ -61,17 +67,26 @@ const renderMenuItems = (menu: IRouter[], parentPath = '') => {
 
     return (
       <SubMenu key={routerPath} value={routerPath} title={title} icon={Icon ? <Icon /> : undefined}>
-        {renderMenuItems(children, routerPath)}
+        {renderMenuItems(children, translate, routerPath)}
       </SubMenu>
     );
   });
 };
 
 /**
+ * 菜单配色：用户在页面设置中选择的明亮/黑暗；未选择时跟随页面主题。
+ */
+const useMenuTheme = () => {
+  const globalState = useAppSelector(selectGlobal);
+  return globalState.menuTheme ?? globalState.theme;
+};
+
+/**
  * 顶部菜单
  */
 export const HeaderMenu = memo(() => {
-  const globalState = useAppSelector(selectGlobal);
+  const menuTheme = useMenuTheme();
+  const { t } = useI18n();
   const location = useLocation();
   const [active, setActive] = useState<MenuValue>(location.pathname); // todo
 
@@ -80,10 +95,10 @@ export const HeaderMenu = memo(() => {
       expandType='popup'
       style={{ marginBottom: 20 }}
       value={active}
-      theme={globalState.theme}
+      theme={menuTheme}
       onChange={(v) => setActive(v)}
     >
-      {renderMenuItems(router)}
+      {renderMenuItems(router, t)}
     </HeadMenu>
   );
 });
@@ -94,6 +109,8 @@ export const HeaderMenu = memo(() => {
 export default memo((props: IMenuProps) => {
   const location = useLocation();
   const globalState = useAppSelector(selectGlobal);
+  const menuTheme = useMenuTheme();
+  const { t } = useI18n();
 
   const { version } = globalState;
   const bottomText = globalState.collapsed ? version : `WebStudio ${version}`;
@@ -102,14 +119,14 @@ export default memo((props: IMenuProps) => {
     <Menu
       width='232px'
       style={{ flexShrink: 0, height: '100%' }}
-      className={Style.menuPanel2}
+      className={classnames(Style.menuPanel2, menuTheme === 'dark' ? Style.menuDark : Style.menuLight)}
       value={location.pathname}
-      theme={globalState.theme}
+      theme={menuTheme}
       collapsed={globalState.collapsed}
       operations={props.showOperation ? <div className={Style.menuTip}>{bottomText}</div> : undefined}
       logo={props.showLogo ? <MenuLogo collapsed={globalState.collapsed} /> : undefined}
     >
-      {renderMenuItems(router)}
+      {renderMenuItems(router, t)}
     </Menu>
   );
 });

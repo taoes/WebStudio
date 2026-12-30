@@ -10,6 +10,7 @@ import {
   RuleView,
   updateRule,
 } from 'services/portforward';
+import { useI18n } from 'i18n';
 import { NETWORK_OPTIONS } from '../format';
 
 interface IRuleFormProps {
@@ -39,6 +40,7 @@ function toSpec(rule?: RuleView): RuleSpec {
  * 字段校验交给服务端完成，错误信息直接展示，避免前后端规则不一致。
  */
 export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormProps) {
+  const { t } = useI18n();
   const isEdit = Boolean(rule);
   // 每次打开弹窗时由父组件通过 key 重新挂载，因此初始化只在组件创建时执行一次。
   const [spec, setSpec] = useState<RuleSpec>(() => toSpec(rule));
@@ -57,11 +59,11 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
   /** 提交：新增或修改，成功后关闭弹窗。 */
   const handleSubmit = async () => {
     if (spec.networks.length === 0) {
-      MessagePlugin.error('请至少选择一种转发类型');
+      MessagePlugin.error(t('请至少选择一种转发类型'));
       return;
     }
     if (!spec.listen_ports.trim() || !spec.target_host.trim() || !spec.target_port.trim()) {
-      MessagePlugin.error('请填写监听端口、目标地址与目标端口');
+      MessagePlugin.error(t('请填写监听端口、目标地址与目标端口'));
       return;
     }
     setSubmitting(true);
@@ -78,11 +80,11 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
       } else {
         await createRule(payload);
       }
-      MessagePlugin.success(isEdit ? '规则已保存' : '规则已添加');
+      MessagePlugin.success(t(isEdit ? '规则已保存' : '规则已添加'));
       onSaved();
       onClose();
     } catch (err) {
-      MessagePlugin.error(err instanceof Error ? err.message : '保存规则失败');
+      MessagePlugin.error(err instanceof Error ? err.message : t('保存规则失败'));
     } finally {
       setSubmitting(false);
     }
@@ -90,34 +92,34 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
 
   return (
     <Dialog
-      header={isEdit ? '编辑转发规则' : '添加转发规则'}
+      header={t(isEdit ? '编辑转发规则' : '添加转发规则')}
       visible={visible}
       width={custom ? 640 : 560}
-      confirmBtn={{ content: isEdit ? '保存' : '添加', loading: submitting }}
-      cancelBtn='取消'
+      confirmBtn={{ content: t(isEdit ? '保存' : '添加'), loading: submitting }}
+      cancelBtn={t('取消')}
       onConfirm={handleSubmit}
       onClose={onClose}
       destroyOnClose
     >
       <div style={{ maxHeight: '70vh', overflowY: 'auto', paddingRight: 8 }}>
-        <Field label='规则名称'>
-          <Input value={spec.name} placeholder='可留空' onChange={(value) => patch({ name: value })} />
+        <Field label={t('规则名称')}>
+          <Input value={spec.name} placeholder={t('可留空')} onChange={(value) => patch({ name: value })} />
         </Field>
 
-        <Field label='操作模式'>
+        <Field label={t('操作模式')}>
           <Radio.Group value={spec.mode} onChange={(value) => patch({ mode: value as RuleMode })}>
-            <Radio value='simple'>简易模式</Radio>
-            <Radio value='custom'>定制模式</Radio>
+            <Radio value='simple'>{t('简易模式')}</Radio>
+            <Radio value='custom'>{t('定制模式')}</Radio>
           </Radio.Group>
         </Field>
 
-        <Field label='转发类型'>
+        <Field label={t('转发类型')}>
           <Checkbox
             checked={allChecked}
             indeterminate={selectedCount > 0 && !allChecked}
             onChange={(checked) => toggleAll(checked)}
           >
-            全选
+            {t('全选')}
           </Checkbox>
           <Checkbox.Group
             value={spec.networks}
@@ -127,22 +129,22 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
         </Field>
 
         {custom && (
-          <Field label='IP 过滤模式'>
+          <Field label={t('IP 过滤模式')}>
             <Radio.Group
               value={spec.ip_filter_mode}
               onChange={(value) => patch({ ip_filter_mode: value as IpFilterMode })}
             >
-              <Radio value='blacklist'>黑名单</Radio>
-              <Radio value='whitelist'>白名单</Radio>
+              <Radio value='blacklist'>{t('黑名单')}</Radio>
+              <Radio value='whitelist'>{t('白名单')}</Radio>
             </Radio.Group>
           </Field>
         )}
 
         {custom && (
-          <Field label='IP 过滤列表' hint='每行一个 IP 或 CIDR 网段，例如 10.0.0.0/8；白名单为空时全部拒绝'>
+          <Field label={t('IP 过滤列表')} hint={t('每行一个 IP 或 CIDR 网段，例如 10.0.0.0/8；白名单为空时全部拒绝')}>
             <Textarea
               value={spec.ip_filter_list.join('\n')}
-              placeholder='没有特殊需求留空即可'
+              placeholder={t('没有特殊需求留空即可')}
               autosize={{ minRows: 2, maxRows: 5 }}
               onChange={(value) =>
                 patch({
@@ -157,33 +159,33 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
         )}
 
         {custom && (
-          <Field label='监听地址' hint='没有特殊需求留空即可，填写后地址族需与转发类型一致'>
-            <Input value={spec.listen_addr} placeholder='没有特殊需求留空即可' onChange={(value) => patch({ listen_addr: value })} />
+          <Field label={t('监听地址')} hint={t('没有特殊需求留空即可，填写后地址族需与转发类型一致')}>
+            <Input value={spec.listen_addr} placeholder={t('没有特殊需求留空即可')} onChange={(value) => patch({ listen_addr: value })} />
           </Field>
         )}
 
-        <Field label='监听端口' hint='多个端口用逗号分隔，端口区间用 - 表示，例如 80,22,20000-20010'>
+        <Field label={t('监听端口')} hint={t('多个端口用逗号分隔，端口区间用 - 表示，例如 80,22,20000-20010')}>
           <Input
             value={spec.listen_ports}
-            placeholder='多个端口用,号分割，端口范围用-表示，比如 80,22,20000-20010'
+            placeholder={t('多个端口用,号分割，端口范围用-表示，比如 80,22,20000-20010')}
             onChange={(value) => patch({ listen_ports: value })}
           />
         </Field>
 
-        <Field label='目标地址' hint='可以是 IP 或域名'>
-          <Input value={spec.target_host} placeholder='目标地址，可填IP或域名' onChange={(value) => patch({ target_host: value })} />
+        <Field label={t('目标地址')} hint={t('可以是 IP 或域名')}>
+          <Input value={spec.target_host} placeholder={t('目标地址，可填IP或域名')} onChange={(value) => patch({ target_host: value })} />
         </Field>
 
-        <Field label='目标端口' hint='单个端口表示所有监听端口都转发到它；否则数量需与监听端口一致'>
-          <Input value={spec.target_port} placeholder='目标端口' onChange={(value) => patch({ target_port: value })} />
+        <Field label={t('目标端口')} hint={t('单个端口表示所有监听端口都转发到它；否则数量需与监听端口一致')}>
+          <Input value={spec.target_port} placeholder={t('目标端口')} onChange={(value) => patch({ target_port: value })} />
         </Field>
 
         {custom && (
           <>
-            <Field label='禁用自身转发检测'>
+            <Field label={t('禁用自身转发检测')}>
               <Switch value={spec.disable_self_check} onChange={(value) => patch({ disable_self_check: value })} />
             </Field>
-            <Field label='TCP 最大连接数' hint='范围 1-1024'>
+            <Field label={t('TCP 最大连接数')} hint={t('范围 1-1024')}>
               <InputNumber
                 value={spec.max_tcp_connections}
                 min={1}
@@ -191,21 +193,21 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
                 onChange={(value) => patch({ max_tcp_connections: Number(value) || 1 })}
               />
             </Field>
-            <Field label='规则限速（KB/s）' hint='本规则所有 TCP 连接共享，0 表示不限速'>
+            <Field label={t('规则限速（KB/s）')} hint={t('本规则所有 TCP 连接共享，0 表示不限速')}>
               <InputNumber
                 value={spec.rate_limit_rule_kbps}
                 min={0}
                 onChange={(value) => patch({ rate_limit_rule_kbps: Number(value) || 0 })}
               />
             </Field>
-            <Field label='单连接限速（KB/s）' hint='每个 TCP 连接各自限速，0 表示不限速'>
+            <Field label={t('单连接限速（KB/s）')} hint={t('每个 TCP 连接各自限速，0 表示不限速')}>
               <InputNumber
                 value={spec.rate_limit_conn_kbps}
                 min={0}
                 onChange={(value) => patch({ rate_limit_conn_kbps: Number(value) || 0 })}
               />
             </Field>
-            <Field label='访问日志保留条数' hint='范围 0-102400，0 表示不保存日志'>
+            <Field label={t('访问日志保留条数')} hint={t('范围 0-102400，0 表示不保存日志')}>
               <InputNumber
                 value={spec.access_log_max}
                 min={0}

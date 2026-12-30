@@ -2,8 +2,9 @@ import { memo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { Alert, Button, Card, Input, PrimaryTableCol, Radio, Select, Space, Table, Tag, TableRowData } from 'tdesign-react';
 import { AccessLog, listRuleLogs, listRules, RuleView } from 'services/portforward';
 import { getTaskLogs, listTasks, SyncLog } from 'services/ddns';
+import { t, useI18n } from 'i18n';
 import { formatBytes, formatTime, LOG_RESULT_TEXT } from 'pages/PortForward/format';
-import { formatUnix, LOG_TRIGGER_TEXT, RECORD_STATE_TEXT, WEBHOOK_STATE_TEXT } from 'pages/DDNS/format';
+import { formatUnix, getLogTriggerText, getRecordStateText, getWebhookStateText } from 'pages/DDNS/format';
 import Style from './index.module.less';
 
 /** 页面自动刷新间隔，与各功能页保持一致。 */
@@ -54,102 +55,114 @@ function portSearchText(row: PortRow): string {
 
 /** 动态域名同步日志参与关键词匹配的文本。 */
 function ddnsSearchText(row: DdnsRow): string {
-  const records = row.records.map((record) => `${record.record_type} ${record.fqdn} ${record.value} ${RECORD_STATE_TEXT[record.state].text}`);
+  const recordStates = getRecordStateText();
+  const records = row.records.map((record) => `${record.record_type} ${record.fqdn} ${record.value} ${recordStates[record.state].text}`);
   return [
     row.taskName,
     formatUnix(row.time),
-    LOG_TRIGGER_TEXT[row.trigger].text,
+    getLogTriggerText()[row.trigger].text,
     row.ipv4,
     row.ipv6,
     ...records,
     row.error,
-    WEBHOOK_STATE_TEXT[row.webhook_state]?.text ?? '',
+    getWebhookStateText()[row.webhook_state]?.text ?? '',
   ].join(' ');
 }
 
-/** 端口转发访问日志的列定义。 */
-const PORT_COLUMNS: PrimaryTableCol<PortRow>[] = [
-  // 地址列给定宽度且不换行：列过窄时表格横向滚动，而不是让每行变高。
-  { colKey: 'time', title: '时间', width: 190, cell: ({ row }) => <span className={Style.nowrap}>{formatTime(row.time)}</span> },
-  { colKey: 'protocol', title: '协议', width: 64 },
-  { colKey: 'client', title: '客户端', width: 170, cell: ({ row }) => <span className={`${Style.mono} ${Style.nowrap}`}>{row.client}</span> },
-  { colKey: 'target', title: '目标', width: 170, cell: ({ row }) => <span className={`${Style.mono} ${Style.nowrap}`}>{row.target}</span> },
-  { colKey: 'upload', title: '上行', width: 84, cell: ({ row }) => <span className={Style.nowrap}>{formatBytes(row.upload)}</span> },
-  { colKey: 'download', title: '下行', width: 84, cell: ({ row }) => <span className={Style.nowrap}>{formatBytes(row.download)}</span> },
-  { colKey: 'duration_ms', title: '耗时(ms)', width: 84 },
-  { colKey: 'result', title: '结果', width: 84, cell: ({ row }) => <span className={Style.nowrap}>{LOG_RESULT_TEXT[row.result]}</span> },
-];
+/**
+ * 端口转发访问日志的列定义。列标题在调用时翻译，因此写成函数，由组件在渲染时调用。
+ */
+function getPortColumns(): PrimaryTableCol<PortRow>[] {
+  return [
+    // 地址列给定宽度且不换行：列过窄时表格横向滚动，而不是让每行变高。
+    { colKey: 'time', title: t('时间'), width: 190, cell: ({ row }) => <span className={Style.nowrap}>{formatTime(row.time)}</span> },
+    { colKey: 'protocol', title: t('协议'), width: 64 },
+    { colKey: 'client', title: t('客户端'), width: 170, cell: ({ row }) => <span className={`${Style.mono} ${Style.nowrap}`}>{row.client}</span> },
+    { colKey: 'target', title: t('目标'), width: 170, cell: ({ row }) => <span className={`${Style.mono} ${Style.nowrap}`}>{row.target}</span> },
+    { colKey: 'upload', title: t('上行'), width: 84, cell: ({ row }) => <span className={Style.nowrap}>{formatBytes(row.upload)}</span> },
+    { colKey: 'download', title: t('下行'), width: 84, cell: ({ row }) => <span className={Style.nowrap}>{formatBytes(row.download)}</span> },
+    { colKey: 'duration_ms', title: t('耗时(ms)'), width: 84 },
+    { colKey: 'result', title: t('结果'), width: 84, cell: ({ row }) => <span className={Style.nowrap}>{LOG_RESULT_TEXT[row.result]}</span> },
+  ];
+}
 
-/** 动态域名同步日志的列定义。 */
-const DDNS_COLUMNS: PrimaryTableCol<DdnsRow>[] = [
-  { colKey: 'time', title: '时间', width: 190, cell: ({ row }) => <span className={Style.nowrap}>{formatUnix(row.time)}</span> },
-  { colKey: 'taskName', title: '任务', width: 140 },
-  {
-    colKey: 'trigger',
-    title: '来源',
-    width: 100,
-    cell: ({ row }) => (
-      <Tag theme={LOG_TRIGGER_TEXT[row.trigger].theme} variant="light">
-        {LOG_TRIGGER_TEXT[row.trigger].text}
-      </Tag>
-    ),
-  },
-  {
-    colKey: 'ip',
-    title: '获取到的 IP',
-    width: 180,
-    cell: ({ row }) => (
-      <div className={Style.mono}>
-        {row.ipv4 && <div>IPv4：{row.ipv4}</div>}
-        {row.ipv6 && <div>IPv6：{row.ipv6}</div>}
-        {!row.ipv4 && !row.ipv6 && '—'}
-      </div>
-    ),
-  },
-  {
-    colKey: 'records',
-    title: '域名结果',
-    cell: ({ row }) =>
-      row.records.length === 0 ? (
-        '—'
-      ) : (
-        <div>
-          {row.records.map((record) => (
-            <div key={`${record.fqdn}-${record.record_type}`}>
-              <Tag size="small" variant="light">
-                {record.record_type}
-              </Tag>{' '}
-              {record.fqdn}{' '}
-              <Tag size="small" theme={RECORD_STATE_TEXT[record.state].theme} variant="light">
-                {RECORD_STATE_TEXT[record.state].text}
-              </Tag>{' '}
-              <span className={Style.mono}>{record.value}</span>
-            </div>
-          ))}
+/**
+ * 动态域名同步日志的列定义。列标题与状态文字在调用时翻译，因此写成函数，由组件在渲染时调用。
+ */
+function getDdnsColumns(): PrimaryTableCol<DdnsRow>[] {
+  const triggerText = getLogTriggerText();
+  const recordStates = getRecordStateText();
+  const webhookText = getWebhookStateText();
+  return [
+    { colKey: 'time', title: t('时间'), width: 190, cell: ({ row }) => <span className={Style.nowrap}>{formatUnix(row.time)}</span> },
+    { colKey: 'taskName', title: t('任务'), width: 140 },
+    {
+      colKey: 'trigger',
+      title: t('来源'),
+      width: 100,
+      cell: ({ row }) => (
+        <Tag theme={triggerText[row.trigger].theme} variant="light">
+          {triggerText[row.trigger].text}
+        </Tag>
+      ),
+    },
+    {
+      colKey: 'ip',
+      title: t('获取到的 IP'),
+      width: 180,
+      cell: ({ row }) => (
+        <div className={Style.mono}>
+          {row.ipv4 && <div>{t('IPv4：')}{row.ipv4}</div>}
+          {row.ipv6 && <div>{t('IPv6：')}{row.ipv6}</div>}
+          {!row.ipv4 && !row.ipv6 && '—'}
         </div>
       ),
-  },
-  {
-    colKey: 'error',
-    title: '错误',
-    cell: ({ row }) => (row.error ? <span className={Style.errorText}>{row.error}</span> : '—'),
-  },
-  {
-    colKey: 'webhook',
-    title: 'Webhook',
-    width: 110,
-    cell: ({ row }) => {
-      const state = WEBHOOK_STATE_TEXT[row.webhook_state];
-      return state ? (
-        <Tag theme={state.theme} variant="light">
-          {state.text}
-        </Tag>
-      ) : (
-        '—'
-      );
     },
-  },
-];
+    {
+      colKey: 'records',
+      title: t('域名结果'),
+      cell: ({ row }) =>
+        row.records.length === 0 ? (
+          '—'
+        ) : (
+          <div>
+            {row.records.map((record) => (
+              <div key={`${record.fqdn}-${record.record_type}`}>
+                <Tag size="small" variant="light">
+                  {record.record_type}
+                </Tag>{' '}
+                {record.fqdn}{' '}
+                <Tag size="small" theme={recordStates[record.state].theme} variant="light">
+                  {recordStates[record.state].text}
+                </Tag>{' '}
+                <span className={Style.mono}>{record.value}</span>
+              </div>
+            ))}
+          </div>
+        ),
+    },
+    {
+      colKey: 'error',
+      title: t('错误'),
+      cell: ({ row }) => (row.error ? <span className={Style.errorText}>{row.error}</span> : '—'),
+    },
+    {
+      colKey: 'webhook',
+      title: 'Webhook',
+      width: 110,
+      cell: ({ row }) => {
+        const state = webhookText[row.webhook_state];
+        return state ? (
+          <Tag theme={state.theme} variant="light">
+            {state.text}
+          </Tag>
+        ) : (
+          '—'
+        );
+      },
+    },
+  ];
+}
 
 /** 日志表格的属性。 */
 interface LogTableProps<T extends TableRowData> {
@@ -173,6 +186,7 @@ interface LogTableProps<T extends TableRowData> {
  * 调用方应为不同的数据源设置不同的 key，切换数据源时分页自动回到第一页。
  */
 function LogTable<T extends TableRowData>({ rows, columns, searchText, height, emptyText, toolbarExtra }: LogTableProps<T>) {
+  const { t } = useI18n();
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -193,7 +207,7 @@ function LogTable<T extends TableRowData>({ rows, columns, searchText, height, e
         {toolbarExtra}
         <Input
           clearable
-          placeholder="关键词过滤，例如地址、结果、错误"
+          placeholder={t('关键词过滤，例如地址、结果、错误')}
           value={keyword}
           style={{ width: 300 }}
           onChange={(value) => {
@@ -202,7 +216,7 @@ function LogTable<T extends TableRowData>({ rows, columns, searchText, height, e
           }}
         />
         <span className={Style.hintText}>
-          匹配 {matched.length} / {rows.length} 条
+          {t('匹配 {matched} / {total} 条', { matched: matched.length, total: rows.length })}
         </span>
       </div>
       <div className={Style.mini}>
@@ -249,26 +263,27 @@ interface PortSectionProps {
 
 /** 端口转发访问日志区块：顶部下拉选择转发规则，下方为该规则的日志表。 */
 function PortSection({ rules, ruleId, onRuleChange, rows, height }: PortSectionProps) {
+  const { t } = useI18n();
   const hasRules = rules.length > 0;
   return (
     <>
       <div className={Style.sectionHeader}>
-        <span className={Style.sectionTitle}>端口转发 · 访问日志</span>
+        <span className={Style.sectionTitle}>{t('端口转发 · 访问日志')}</span>
       </div>
       <LogTable<PortRow>
         key={ruleId}
         rows={rows}
-        columns={PORT_COLUMNS}
+        columns={getPortColumns()}
         searchText={portSearchText}
         height={height}
-        emptyText={hasRules ? '暂无访问记录' : '尚未配置端口转发规则'}
+        emptyText={hasRules ? t('暂无访问记录') : t('尚未配置端口转发规则')}
         toolbarExtra={
           <Space size={8} align="center">
-            <span className={Style.filterLabel}>转发规则</span>
+            <span className={Style.filterLabel}>{t('转发规则')}</span>
             <Select
               className={Style.ruleSelect}
               value={ruleId || undefined}
-              placeholder={hasRules ? '请选择转发规则' : '暂无转发规则'}
+              placeholder={hasRules ? t('请选择转发规则') : t('暂无转发规则')}
               disabled={!hasRules}
               options={rules.map((rule) => ({ label: rule.name || rule.id, value: rule.id }))}
               onChange={(value) => onRuleChange(String(value))}
@@ -288,6 +303,7 @@ function PortSection({ rules, ruleId, onRuleChange, rows, height }: PortSectionP
  * 页面每 5 秒刷新一次。
  */
 export default memo(() => {
+  const { t } = useI18n();
   const [logType, setLogType] = useState<LogType>('portforward');
   const [ruleId, setRuleId] = useState('');
   const [rules, setRules] = useState<RuleView[]>([]);
@@ -311,7 +327,7 @@ export default memo(() => {
         try {
           portLogs = await listRuleLogs(effectiveId);
         } catch (err) {
-          errors.push(err instanceof Error ? err.message : '读取访问日志失败');
+          errors.push(err instanceof Error ? err.message : t('读取访问日志失败'));
         }
       }
       setPortState({ ruleId: effectiveId, logs: portLogs });
@@ -321,13 +337,13 @@ export default memo(() => {
           try {
             return { task, logs: await getTaskLogs(task.id), error: '' };
           } catch (err) {
-            return { task, logs: [] as SyncLog[], error: err instanceof Error ? err.message : '读取同步日志失败' };
+            return { task, logs: [] as SyncLog[], error: err instanceof Error ? err.message : t('读取同步日志失败') };
           }
         }),
       );
       taskResults
         .filter((result) => result.error)
-        .forEach((result) => errors.push(`${result.task.name || result.task.id}：${result.error}`));
+        .forEach((result) => errors.push(t('{name}：{error}', { name: result.task.name || result.task.id, error: result.error })));
       const rows = taskResults.flatMap(({ task, logs }) =>
         logs.map((log, index) => ({
           ...log,
@@ -336,13 +352,13 @@ export default memo(() => {
         })),
       );
       setDdnsLogs(newestFirst(rows));
-      setLoadError(errors.join('；'));
+      setLoadError(errors.join(t('；')));
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '读取日志失败');
+      setLoadError(err instanceof Error ? err.message : t('读取日志失败'));
     } finally {
       setLoading(false);
     }
-  }, [ruleId]);
+  }, [ruleId, t]);
 
   useEffect(() => {
     load();
@@ -378,19 +394,19 @@ export default memo(() => {
   return (
     <div ref={anchorRef}>
       <Card
-        title="程序日志"
+        title={t('程序日志')}
         bordered
         actions={
           <Button size="small" variant="outline" loading={loading} onClick={load}>
-            刷新
+            {t('刷新')}
           </Button>
         }
       >
         <div className={Style.filterBar}>
-          <span className={Style.filterLabel}>日志类型</span>
+          <span className={Style.filterLabel}>{t('日志类型')}</span>
           <Radio.Group variant="default-filled" value={logType} onChange={(value) => setLogType(value as LogType)}>
-            <Radio.Button value="portforward">端口转发访问日志</Radio.Button>
-            <Radio.Button value="ddns">动态域名同步日志</Radio.Button>
+            <Radio.Button value="portforward">{t('端口转发访问日志')}</Radio.Button>
+            <Radio.Button value="ddns">{t('动态域名同步日志')}</Radio.Button>
           </Radio.Group>
         </div>
 
@@ -411,15 +427,15 @@ export default memo(() => {
         {showDdns && (
           <section className={Style.section}>
             <div className={Style.sectionHeader}>
-              <span className={Style.sectionTitle}>动态域名 · 同步日志</span>
+              <span className={Style.sectionTitle}>{t('动态域名 · 同步日志')}</span>
             </div>
             <LogTable<DdnsRow>
               key="ddns"
               rows={ddnsLogs}
-              columns={DDNS_COLUMNS}
+              columns={getDdnsColumns()}
               searchText={ddnsSearchText}
               height={tableHeight}
-              emptyText="尚未配置动态域名任务，或暂无同步记录"
+              emptyText={t('尚未配置动态域名任务，或暂无同步记录')}
             />
           </section>
         )}
