@@ -87,7 +87,7 @@ export default memo(() => {
   // 后端版本过旧（响应中没有 ftp 字段）时给出明确提示，而不是页面崩溃。
   if (!state.ftp) {
     return (
-      <Card bordered title='FTP'>
+      <Card bordered>
         <Alert
           theme='warning'
           message={t('后端未返回 FTP 设置，当前运行的 WebStudio 服务版本可能较旧。请重新编译并重启后端，然后刷新页面。')}
@@ -104,7 +104,7 @@ export default memo(() => {
   return (
     <>
       <WarningsAlert warnings={state.warnings} />
-      <Card bordered title='FTP'>
+      <Card bordered>
         <Alert
           theme='info'
           style={{ marginBottom: 16 }}

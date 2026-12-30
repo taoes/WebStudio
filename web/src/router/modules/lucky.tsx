@@ -115,19 +115,9 @@ const luckyRoutes: IRouter[] = [
         meta: { title: '用户列表' },
       },
       {
-        path: 'webdav',
-        Component: lazy(() => import('pages/FileService/WebDav')),
-        meta: { title: 'WebDAV' },
-      },
-      {
-        path: 'ftp',
-        Component: lazy(() => import('pages/FileService/Ftp')),
-        meta: { title: 'FTP' },
-      },
-      {
-        path: 'dlna',
-        Component: lazy(() => import('pages/FileService/Dlna')),
-        meta: { title: 'DLNA' },
+        path: 'protocols',
+        Component: lazy(() => import('pages/FileService/Protocols')),
+        meta: { title: '协议服务' },
       },
     ],
   },

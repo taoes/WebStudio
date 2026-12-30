@@ -109,6 +109,8 @@ const dict: Record<string, string> = {
     'Off by default. DLNA has no login. Any device on the LAN can browse and play the selected folders, so enable it only on trusted networks. Shared content is read-only.',
   '后端未返回 DLNA 设置，当前运行的 WebStudio 服务版本可能较旧。请重新编译并重启后端，然后刷新页面。':
     'The backend did not return DLNA settings; the running WebStudio server may be outdated. Rebuild and restart the backend, then refresh the page.',
+  '协议服务': 'Protocols',
+  'SMB 支持尚未实现，当前仅保留入口。': 'SMB support is not implemented yet. This tab is a placeholder.',
 };
 
 export default dict;

@@ -59,7 +59,7 @@ export default memo(() => {
   return (
     <>
       <WarningsAlert warnings={state.warnings} />
-      <Card bordered title='WebDAV'>
+      <Card bordered>
         <Alert
           theme='info'
           style={{ marginBottom: 16 }}
