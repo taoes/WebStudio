@@ -74,6 +74,21 @@ export default memo(() => {
     }
   };
 
+  /**
+   * 在账号或密码输入框中按回车即登录。
+   *
+   * 不能监听容器的 keydown：TDesign 的 Form 在 <form> 上会对回车调用 preventDefault 并 stopPropagation
+   * （见 preventSubmitDefault，默认 true，用于阻止回车刷新页面），事件到不了外层容器。
+   * 因此改在输入框的 onEnter 中触发，它在 Form 截断事件之前执行，然后通过表单的 submit 走同一套校验与提交流程。
+   * 输入法组合中的回车（如确认拼音候选）不触发登录；登录请求进行中时忽略回车，防止重复提交。
+   */
+  const handleEnter = (_value: unknown, { e }: { e: React.KeyboardEvent<HTMLInputElement> }) => {
+    if (e.nativeEvent.isComposing || submitting) {
+      return;
+    }
+    formRef.current?.submit();
+  };
+
   const isLight = globalState.theme === 'light';
 
   return (
@@ -102,7 +117,7 @@ export default memo(() => {
           onSubmit={onSubmit}
         >
           <FormItem name='username' rules={[{ required: true, message: t('请输入用户名'), type: 'error' }]}>
-            <Input size='large' placeholder={t('请输入用户名')} prefixIcon={<UserIcon />} />
+            <Input size='large' placeholder={t('请输入用户名')} prefixIcon={<UserIcon />} onEnter={handleEnter} />
           </FormItem>
           <FormItem name='password' rules={[{ required: true, message: t('请输入密码'), type: 'error' }]}>
             <Input
@@ -111,6 +126,7 @@ export default memo(() => {
               clearable
               placeholder={t('请输入密码')}
               prefixIcon={<LockOnIcon />}
+              onEnter={handleEnter}
               suffixIcon={
                 showPassword ? (
                   <BrowseIcon onClick={() => setShowPassword(false)} />

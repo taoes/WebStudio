@@ -10,6 +10,7 @@ pub mod ipaccess;
 pub mod overview;
 pub mod portforward;
 pub mod ssl;
+pub mod wol;
 
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ use crate::ipaccess::{IpAccessError, IpAccessManager};
 use crate::portforward::{PortForwardError, PortForwardManager};
 use crate::ssl::{SslError, SslManager};
 use crate::sysmon::SysMonitor;
+use crate::wol::{WolError, WolManager};
 
 /// 成功时的业务返回码。
 pub const RET_OK: i32 = 0;
@@ -49,6 +51,8 @@ pub struct AppState {
     pub ssl: Arc<SslManager>,
     /// IP 访问管理器，内部通过互斥锁保护设置，请求处理时读取不可变的策略。
     pub ipaccess: Arc<IpAccessManager>,
+    /// 网络唤醒管理器，内部通过互斥锁保护设备列表，发送唤醒包时不持有锁。
+    pub wol: Arc<WolManager>,
 }
 
 /// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
@@ -144,6 +148,22 @@ impl From<IpAccessError> for ApiError {
             IpAccessError::NotFound(what) => Self::new(StatusCode::NOT_FOUND, format!("条目不存在: {what}")),
             other => {
                 tracing::error!(error = %other, "IP 访问管理内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<WolError> for ApiError {
+    /// 把网络唤醒错误映射为 HTTP 状态码：参数不合法为 400，设备不存在为 404，
+    /// 发送失败为 500 且保留面向用户的说明，其余为 500 并只记日志。
+    fn from(err: WolError) -> Self {
+        match err {
+            WolError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            WolError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("设备不存在: {id}")),
+            WolError::Send(msg) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, msg),
+            other => {
+                tracing::error!(error = %other, "网络唤醒内部错误");
                 Self::internal()
             }
         }

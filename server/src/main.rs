@@ -11,6 +11,8 @@ mod fileservice;
 mod ssl;
 // IP 访问管理：白名单与黑名单模式限制可访问本服务的来源地址。
 mod ipaccess;
+// 网络唤醒：保存设备的网卡 MAC，向局域网广播魔术包唤醒主机。
+mod wol;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -111,6 +113,11 @@ async fn main() -> Result<()> {
         IpAccessManager::load(ConfigStore::new(&config.config_dir))
             .with_context(|| format!("加载 IP 访问配置失败: {}", config.config_dir.display()))?,
     );
+    // 网络唤醒：加载 wol.toml 中的设备列表。
+    let wol = Arc::new(
+        wol::WolManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载网络唤醒配置失败: {}", config.config_dir.display()))?,
+    );
     // 系统监控：启动后台采样循环，每 2 秒采集一次。
     let sysmon = Arc::new(sysmon::SysMonitor::new());
     sysmon::SysMonitor::spawn(sysmon.clone());
@@ -123,6 +130,7 @@ async fn main() -> Result<()> {
         sysmon,
         ssl,
         ipaccess,
+        wol,
     };
 
     let app = app::build_router(&config.web_dir, state);

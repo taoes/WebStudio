@@ -140,7 +140,7 @@ const luckyRoutes: IRouter[] = [
     children: [
       {
         path: 'devices',
-        Component: placeholder('网络唤醒设备列表', '#wol'),
+        Component: lazy(() => import('pages/Wol/Devices')),
         meta: { title: '网络唤醒设备列表' },
       },
       {

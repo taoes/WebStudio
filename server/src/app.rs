@@ -93,6 +93,13 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
             "/api/ipaccess/{kind}/{id}",
             put(api::ipaccess::update_rule).delete(api::ipaccess::delete_rule),
         )
+        // 网络唤醒接口，均需登录。
+        .route("/api/wol/devices", get(api::wol::list_devices).post(api::wol::create_device))
+        .route(
+            "/api/wol/devices/{id}",
+            put(api::wol::update_device).delete(api::wol::delete_device),
+        )
+        .route("/api/wol/devices/{id}/wake", post(api::wol::wake_device))
         // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
         .route("/api/{*rest}", any(api::not_found))
         .with_state(state)
@@ -157,6 +164,7 @@ mod tests {
             ipaccess: Arc::new(
                 crate::ipaccess::IpAccessManager::load(ConfigStore::new(&dir.0)).expect("加载 IP 访问配置"),
             ),
+            wol: Arc::new(crate::wol::WolManager::load(ConfigStore::new(&dir.0)).expect("加载网络唤醒配置")),
         };
         let app = build_router(&dir.0, state);
         (dir, app)
@@ -500,5 +508,88 @@ mod tests {
         let (status, body) = send(&app, request).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body.contains("令牌"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn wol_设备的增删改唤醒与校验() {
+        let (dir, app) = test_app("wol-flow");
+        let token = login_token(&app, "admin", "admin").await;
+
+        // MAC 格式不合法时返回 400，且不写入设备。
+        let bad = json_request(
+            Method::POST,
+            "/api/wol/devices",
+            Some(&token),
+            serde_json::json!({ "name": "坏", "macs": "not-a-mac" }),
+        );
+        assert_eq!(send(&app, bad).await.0, StatusCode::BAD_REQUEST);
+
+        // 合法设备：MAC 统一为小写，端口与重复次数取缺省值。
+        let create = json_request(
+            Method::POST,
+            "/api/wol/devices",
+            Some(&token),
+            serde_json::json!({ "name": "default", "macs": "EA-75-7A-03-5B-C3", "broadcast_ips": "" }),
+        );
+        let (status, body) = send(&app, create).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let created: serde_json::Value = serde_json::from_str(&body).expect("响应为 JSON");
+        let id = created["device"]["id"].as_str().expect("包含设备 id").to_string();
+        assert_eq!(created["device"]["macs"][0], "ea:75:7a:03:5b:c3");
+        assert_eq!(created["device"]["port"], 9);
+        assert_eq!(created["device"]["repeat"], 5);
+
+        // 列表中可以看到该设备，且已写入 wol.toml。
+        let (status, body) = send(&app, get_request("/api/wol/devices", Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("ea:75:7a:03:5b:c3"), "{body}");
+        assert!(dir.0.join("wol.toml").exists(), "应当写入 wol.toml");
+
+        // 修改设备：id 保持不变。
+        let update = json_request(
+            Method::PUT,
+            &format!("/api/wol/devices/{id}"),
+            Some(&token),
+            serde_json::json!({ "name": "书房", "macs": "11:22:33:44:55:66", "port": 7, "repeat": 3 }),
+        );
+        let (status, body) = send(&app, update).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let updated: serde_json::Value = serde_json::from_str(&body).expect("响应为 JSON");
+        assert_eq!(updated["device"]["id"], id.as_str());
+        assert_eq!(updated["device"]["name"], "书房");
+
+        // 指定的广播地址不在本机网段（TEST-NET-3）时，唤醒返回 400 且不发送任何数据。
+        let set_bcast = json_request(
+            Method::PUT,
+            &format!("/api/wol/devices/{id}"),
+            Some(&token),
+            serde_json::json!({ "name": "书房", "macs": "11:22:33:44:55:66", "broadcast_ips": "203.0.113.255" }),
+        );
+        assert_eq!(send(&app, set_bcast).await.0, StatusCode::OK);
+        let wake = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/wol/devices/{id}/wake"))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("构造请求");
+        let (status, body) = send(&app, wake).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body.contains("广播地址"), "{body}");
+
+        // 删除后列表为空；再次删除返回 404。
+        let delete = Request::builder()
+            .method(Method::DELETE)
+            .uri(format!("/api/wol/devices/{id}"))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("构造请求");
+        assert_eq!(send(&app, delete).await.0, StatusCode::OK);
+        let delete_again = Request::builder()
+            .method(Method::DELETE)
+            .uri(format!("/api/wol/devices/{id}"))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("构造请求");
+        assert_eq!(send(&app, delete_again).await.0, StatusCode::NOT_FOUND);
     }
 }
