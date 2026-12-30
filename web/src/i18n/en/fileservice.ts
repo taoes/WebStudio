@@ -97,6 +97,18 @@ const dict: Record<string, string> = {
     'Off by default. FTP uses file service accounts and shared folder grants. Passwords are sent in plain text; for public access prefer WebDAV over HTTPS.',
   '后端未返回 FTP 设置，当前运行的 WebStudio 服务版本可能较旧。请重新编译并重启后端，然后刷新页面。':
     'The backend did not return FTP settings; the running WebStudio server may be outdated. Rebuild and restart the backend, then refresh the page.',
+  // DLNA 页面
+  '设备名称': 'Device Name',
+  '电视或播放器上显示的名称': 'Name shown on TVs and players',
+  'HTTP 端口': 'HTTP Port',
+  '建议范围 1024-65535，缺省 8200': 'Recommended range 1024-65535, default 8200',
+  '勾选后才会对外提供；修改目录列表后需要保存': 'Only checked folders are served. Save after changing the list.',
+  '设备名称需为 1-64 个字符': 'Device name must be 1-64 characters',
+  'DLNA 设置已保存': 'DLNA settings saved',
+  '默认关闭。DLNA 没有登录认证，局域网内任何设备都可以浏览并播放下方选中的目录，请只在可信网络中开启。共享内容只读。':
+    'Off by default. DLNA has no login. Any device on the LAN can browse and play the selected folders, so enable it only on trusted networks. Shared content is read-only.',
+  '后端未返回 DLNA 设置，当前运行的 WebStudio 服务版本可能较旧。请重新编译并重启后端，然后刷新页面。':
+    'The backend did not return DLNA settings; the running WebStudio server may be outdated. Rebuild and restart the backend, then refresh the page.',
 };
 
 export default dict;

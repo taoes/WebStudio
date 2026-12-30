@@ -63,6 +63,7 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         .route("/api/fileservice/state", get(api::fileservice::get_state))
         .route("/api/fileservice/webdav", put(api::fileservice::put_webdav))
         .route("/api/fileservice/ftp", put(api::fileservice::put_ftp))
+        .route("/api/fileservice/dlna", put(api::fileservice::put_dlna))
         .route("/api/fileservice/mounts", post(api::fileservice::create_mount))
         .route(
             "/api/fileservice/mounts/{id}",

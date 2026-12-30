@@ -9,8 +9,11 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, AppState, RET_OK, require_login};
-use crate::fileservice::model::FtpSettings;
-use crate::fileservice::{FileServiceError, FtpStatus, Grant, Mount, Snapshot, User, WebDavSettings, WebDavStatus};
+use crate::fileservice::model::{DlnaSettings, FtpSettings};
+use crate::fileservice::{
+    DlnaStatus, FileServiceError, FtpStatus, Grant, Mount, Snapshot, User, WebDavSettings,
+    WebDavStatus,
+};
 
 /// WebDAV 状态视图。
 #[derive(Debug, Serialize)]
@@ -81,6 +84,50 @@ pub struct FtpBody {
     pub passive_host: String,
 }
 
+/// DLNA 状态视图。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DlnaView {
+    /// 是否启用（保存的设置）。
+    pub enabled: bool,
+    /// HTTP 端口。
+    pub port: u16,
+    /// 设备名称。
+    pub friendly_name: String,
+    /// 对外共享的共享目录 id 列表。
+    pub mount_ids: Vec<String>,
+    /// 是否正在运行。
+    pub running: bool,
+    /// 实际 HTTP 监听地址，未运行时为 null。
+    pub addr: Option<String>,
+    /// 最近一次启动失败的原因，正常时为 null。
+    pub error: Option<String>,
+}
+
+/// DLNA 设置的请求体。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DlnaBody {
+    /// 是否启用。
+    pub enabled: bool,
+    /// HTTP 端口。
+    pub port: u16,
+    /// 设备名称。
+    pub friendly_name: String,
+    /// 对外共享的共享目录 id 列表，可为空。
+    #[serde(default)]
+    pub mount_ids: Vec<String>,
+}
+
+/// DLNA 设置保存后的响应。
+#[derive(Debug, Serialize)]
+pub struct DlnaResponse {
+    /// 业务返回码，固定为 0。
+    pub ret: i32,
+    /// 保存后的 DLNA 状态。
+    pub dlna: DlnaView,
+}
+
 /// FTP 设置保存后的响应。
 #[derive(Debug, Serialize)]
 pub struct FtpResponse {
@@ -131,6 +178,8 @@ pub struct StateResponse {
     pub webdav: WebDavView,
     /// FTP 状态。
     pub ftp: FtpView,
+    /// DLNA 状态。
+    pub dlna: DlnaView,
     /// 共享目录列表。
     pub mounts: Vec<MountView>,
     /// 用户列表。
@@ -241,7 +290,10 @@ pub struct UserBody {
 }
 
 /// `GET /api/fileservice/state`：返回 WebDAV 状态、共享目录与用户列表。
-pub async fn get_state(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<StateResponse>, ApiError> {
+pub async fn get_state(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<StateResponse>, ApiError> {
     require_login(&state, &headers).await?;
     let snapshot = state.fileservice.snapshot();
     Ok(Json(state_response(snapshot)))
@@ -263,6 +315,28 @@ pub async fn put_webdav(
     Ok(Json(WebDavResponse {
         ret: RET_OK,
         webdav: webdav_view(status),
+    }))
+}
+
+/// `PUT /api/fileservice/dlna`：保存 DLNA 设置并按新设置重启服务。
+pub async fn put_dlna(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<DlnaBody>,
+) -> Result<Json<DlnaResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let settings = DlnaSettings {
+        enabled: body.enabled,
+        port: body.port,
+        friendly_name: body.friendly_name,
+        // 设备 UUID 由服务端保管，这里传入空值，管理器会沿用已有的 UUID。
+        uuid: String::new(),
+        mount_ids: body.mount_ids,
+    };
+    let status = state.fileservice.clone().set_dlna(settings).await?;
+    Ok(Json(DlnaResponse {
+        ret: RET_OK,
+        dlna: dlna_view(status),
     }))
 }
 
@@ -322,7 +396,8 @@ pub async fn create_user(
     let password = body.password.clone().unwrap_or_default();
     let grants = grants_from_body(&body.grants);
     let manager = state.fileservice.clone();
-    let user = run_blocking(move || manager.create_user(&body.username, &password, &grants)).await?;
+    let user =
+        run_blocking(move || manager.create_user(&body.username, &password, &grants)).await?;
     Ok((
         StatusCode::CREATED,
         Json(UserResponse {
@@ -344,7 +419,10 @@ pub async fn update_user(
     let password = body.password.clone().filter(|value| !value.is_empty());
     let grants = grants_from_body(&body.grants);
     let manager = state.fileservice.clone();
-    let user = run_blocking(move || manager.update_user(&id, &body.username, password.as_deref(), &grants)).await?;
+    let user = run_blocking(move || {
+        manager.update_user(&id, &body.username, password.as_deref(), &grants)
+    })
+    .await?;
     Ok(Json(UserResponse {
         ret: RET_OK,
         user: user_view(user),
@@ -395,6 +473,7 @@ fn state_response(snapshot: Snapshot) -> StateResponse {
         ret: RET_OK,
         webdav: webdav_view(snapshot.webdav),
         ftp: ftp_view(snapshot.ftp),
+        dlna: dlna_view(snapshot.dlna),
         mounts: snapshot.mounts.into_iter().map(mount_view).collect(),
         users: snapshot.users.into_iter().map(user_view).collect(),
         warnings: snapshot.warnings,
@@ -431,6 +510,19 @@ fn ftp_view(status: FtpStatus) -> FtpView {
     }
 }
 
+/// DLNA 状态转换为视图。
+fn dlna_view(status: DlnaStatus) -> DlnaView {
+    DlnaView {
+        enabled: status.settings.enabled,
+        port: status.settings.port,
+        friendly_name: status.settings.friendly_name,
+        mount_ids: status.settings.mount_ids,
+        running: status.running,
+        addr: status.addr.map(|addr| addr.to_string()),
+        error: status.error,
+    }
+}
+
 /// 共享目录转换为视图。
 fn mount_view(mount: Mount) -> MountView {
     MountView {
@@ -461,7 +553,9 @@ impl From<FileServiceError> for ApiError {
     fn from(err: FileServiceError) -> Self {
         match err {
             FileServiceError::Invalid(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
-            FileServiceError::NotFound(id) => ApiError::new(StatusCode::NOT_FOUND, format!("资源不存在: {id}")),
+            FileServiceError::NotFound(id) => {
+                ApiError::new(StatusCode::NOT_FOUND, format!("资源不存在: {id}"))
+            }
             other => {
                 tracing::error!(error = %other, "文件服务内部错误");
                 ApiError::internal()

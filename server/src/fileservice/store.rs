@@ -23,13 +23,15 @@ use serde::de::DeserializeOwned;
 use toml::Value;
 
 use super::error::FileServiceError;
-use super::model::{FtpSettings, Mount, User, WebDavSettings};
+use super::model::{DlnaSettings, FtpSettings, Mount, User, WebDavSettings};
 use crate::config::{ConfigModule, ConfigStore};
 
 /// WebDAV 设置所在的段名。
 const SECTION_WEBDAV: &str = "webdav";
 /// FTP 设置所在的段名。
 const SECTION_FTP: &str = "ftp";
+/// DLNA 设置所在的段名。
+const SECTION_DLNA: &str = "dlna";
 /// 共享目录段名。
 const SECTION_MOUNTS: &str = "mounts";
 /// 用户段名。
@@ -49,7 +51,10 @@ pub fn load_webdav(store: &ConfigStore) -> Result<(WebDavSettings, Vec<String>),
         Ok(settings) => Ok((settings, Vec::new())),
         Err(err) => Ok((
             WebDavSettings::default(),
-            vec![format!("fileservice.toml 的 webdav 段格式错误，已使用默认值: {}", err.to_string().trim())],
+            vec![format!(
+                "fileservice.toml 的 webdav 段格式错误，已使用默认值: {}",
+                err.to_string().trim()
+            )],
         )),
     }
 }
@@ -89,7 +94,10 @@ pub fn load_ftp(store: &ConfigStore) -> Result<(FtpSettings, Vec<String>), FileS
         Ok(settings) => Ok((settings, Vec::new())),
         Err(err) => Ok((
             FtpSettings::default(),
-            vec![format!("fileservice.toml 的 ftp 段格式错误，已使用默认值: {}", err.to_string().trim())],
+            vec![format!(
+                "fileservice.toml 的 ftp 段格式错误，已使用默认值: {}",
+                err.to_string().trim()
+            )],
         )),
     }
 }
@@ -100,10 +108,62 @@ pub fn save_ftp(store: &ConfigStore, settings: &FtpSettings) -> Result<(), FileS
         .map_err(|err| FileServiceError::Internal(format!("序列化 ftp 设置失败: {err}")))?
     {
         Value::Table(table) => table,
-        _ => return Err(FileServiceError::Internal("ftp 设置序列化结果不是表".to_string())),
+        _ => {
+            return Err(FileServiceError::Internal(
+                "ftp 设置序列化结果不是表".to_string(),
+            ));
+        }
     };
     for (key, value) in table {
-        store.set(ConfigModule::FileService, SECTION_FTP, &[key.as_str()], value)?;
+        store.set(
+            ConfigModule::FileService,
+            SECTION_FTP,
+            &[key.as_str()],
+            value,
+        )?;
+    }
+    Ok(())
+}
+
+/// 读取 DLNA 设置。规则与 [`load_ftp`] 相同。
+pub fn load_dlna(store: &ConfigStore) -> Result<(DlnaSettings, Vec<String>), FileServiceError> {
+    let raw = store.get(
+        ConfigModule::FileService,
+        SECTION_DLNA,
+        &[],
+        Value::Table(toml::Table::new()),
+    )?;
+    match raw.try_into::<DlnaSettings>() {
+        Ok(settings) => Ok((settings, Vec::new())),
+        Err(err) => Ok((
+            DlnaSettings::default(),
+            vec![format!(
+                "fileservice.toml 的 dlna 段格式错误，已使用默认值: {}",
+                err.to_string().trim()
+            )],
+        )),
+    }
+}
+
+/// 写入 DLNA 设置。逐键写入，`mount_ids` 作为字符串数组保存。
+pub fn save_dlna(store: &ConfigStore, settings: &DlnaSettings) -> Result<(), FileServiceError> {
+    let table = match Value::try_from(settings)
+        .map_err(|err| FileServiceError::Internal(format!("序列化 dlna 设置失败: {err}")))?
+    {
+        Value::Table(table) => table,
+        _ => {
+            return Err(FileServiceError::Internal(
+                "dlna 设置序列化结果不是表".to_string(),
+            ));
+        }
+    };
+    for (key, value) in table {
+        store.set(
+            ConfigModule::FileService,
+            SECTION_DLNA,
+            &[key.as_str()],
+            value,
+        )?;
     }
     Ok(())
 }
@@ -143,7 +203,9 @@ fn load_list<T: DeserializeOwned>(
     let Value::Array(items) = raw else {
         return Ok((
             Vec::new(),
-            vec![format!("fileservice.toml 的 {section}.list 不是数组，{label}列表已按空处理")],
+            vec![format!(
+                "fileservice.toml 的 {section}.list 不是数组，{label}列表已按空处理"
+            )],
         ));
     };
     let mut list = Vec::with_capacity(items.len());
@@ -162,7 +224,11 @@ fn load_list<T: DeserializeOwned>(
 }
 
 /// 把列表整段写入某个段的 `list` 键。
-fn save_list<T: Serialize>(store: &ConfigStore, section: &str, items: &[T]) -> Result<(), FileServiceError> {
+fn save_list<T: Serialize>(
+    store: &ConfigStore,
+    section: &str,
+    items: &[T],
+) -> Result<(), FileServiceError> {
     let value = Value::try_from(items)
         .map_err(|err| FileServiceError::Internal(format!("序列化 {section} 列表失败: {err}")))?;
     store.set(ConfigModule::FileService, section, &[KEY_LIST], value)?;

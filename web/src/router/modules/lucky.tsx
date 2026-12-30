@@ -126,7 +126,7 @@ const luckyRoutes: IRouter[] = [
       },
       {
         path: 'dlna',
-        Component: placeholder('DLNA', '#dlna'),
+        Component: lazy(() => import('pages/FileService/Dlna')),
         meta: { title: 'DLNA' },
       },
     ],

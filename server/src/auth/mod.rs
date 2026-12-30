@@ -348,7 +348,7 @@ fn decode_token(token: &str, secret: &str) -> Result<Claims, AuthError> {
 }
 
 /// 生成 `chunks * 16` 字节的随机数并转为十六进制字符串。
-fn random_hex(chunks: usize) -> String {
+pub(crate) fn random_hex(chunks: usize) -> String {
     (0..chunks)
         .flat_map(|_| generate_salt())
         .map(|byte| format!("{byte:02x}"))

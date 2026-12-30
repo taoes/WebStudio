@@ -74,12 +74,32 @@ export interface FtpStatus {
   firewallError: string | null;
 }
 
+/** DLNA 媒体服务的设置与运行状态。 */
+export interface DlnaStatus {
+  /** 是否启用，默认关闭。 */
+  enabled: boolean;
+  /** HTTP 端口，1024-65535，缺省 8200。 */
+  port: number;
+  /** 设备名称，电视与播放器上显示的名字。 */
+  friendlyName: string;
+  /** 对外共享的共享目录 id 列表，只读共享。 */
+  mountIds: string[];
+  /** 当前是否正在运行。 */
+  running: boolean;
+  /** 实际 HTTP 监听地址，未运行时为 null。 */
+  addr: string | null;
+  /** 最近一次启动失败的原因，正常时为 null。 */
+  error: string | null;
+}
+
 /** 文件服务页面需要的全部数据。 */
 export interface FileServiceState {
   ret: number;
   webdav: WebDavStatus;
   /** 旧版后端不返回 FTP 字段，前端需判空并提示重启后端。 */
   ftp?: FtpStatus;
+  /** 旧版后端不返回 DLNA 字段，前端需判空。 */
+  dlna?: DlnaStatus;
   mounts: Mount[];
   users: User[];
   /** 加载配置时发现的问题（如无法解析的条目），非空时页面顶部提示。 */
@@ -119,6 +139,19 @@ export function getState(): Promise<FileServiceState> {
 /** 保存 WebDAV 设置，返回最新的 WebDAV 状态（含启动结果）。 */
 export function saveWebDav(spec: WebDavSpec): Promise<{ ret: number; webdav: WebDavStatus }> {
   return put<{ ret: number; webdav: WebDavStatus }>(`${BASE}/webdav`, spec);
+}
+
+/** DLNA 设置的请求体。 */
+export interface DlnaSpec {
+  enabled: boolean;
+  port: number;
+  friendlyName: string;
+  mountIds: string[];
+}
+
+/** 保存 DLNA 设置，返回最新的 DLNA 状态（含启动结果）。 */
+export function saveDlna(spec: DlnaSpec): Promise<{ ret: number; dlna: DlnaStatus }> {
+  return put<{ ret: number; dlna: DlnaStatus }>(`${BASE}/dlna`, spec);
 }
 
 /** 保存 FTP 设置，返回最新的 FTP 状态（含启动与防火墙结果）。 */

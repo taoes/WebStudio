@@ -9,6 +9,7 @@
 //! - [`webdav`]：WebDAV 协议处理（基于 `dav-server`）；
 //! - [`ftp`]：FTP 协议处理（基于 `libunftp`）与防火墙放行。
 
+pub mod dlna;
 pub mod error;
 pub mod ftp;
 pub mod manager;
@@ -17,5 +18,5 @@ pub mod store;
 pub mod webdav;
 
 pub use error::FileServiceError;
-pub use manager::{FileServiceManager, FtpStatus, Snapshot, WebDavStatus};
+pub use manager::{DlnaStatus, FileServiceManager, FtpStatus, Snapshot, WebDavStatus};
 pub use model::{Grant, Mount, User, WebDavSettings};

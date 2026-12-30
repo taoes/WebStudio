@@ -91,7 +91,9 @@ pub struct User {
 
 /// 校验共享目录名：非空、不超过 [`NAME_MAX_LEN`]，只含字母、数字、下划线和连字符。
 pub fn validate_mount_name(name: &str) -> Result<(), String> {
-    let ok_chars = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let ok_chars = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     if name.is_empty() || name.len() > NAME_MAX_LEN || !ok_chars {
         return Err(format!(
             "共享目录名需为 1-{NAME_MAX_LEN} 位字母、数字、下划线或连字符"
@@ -203,6 +205,62 @@ impl FtpSettings {
             "ipv4" => IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
             _ => IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
         }
+    }
+}
+
+/// DLNA 缺省 HTTP 端口（设备描述、内容目录控制与媒体文件共用）。
+pub const DEFAULT_DLNA_PORT: u16 = 8200;
+/// DLNA 设备名称（电视、播放器上显示的名字）的缺省值。
+pub const DEFAULT_DLNA_NAME: &str = "WebStudio";
+/// DLNA 设备名称的最大字符数。
+pub const DLNA_NAME_MAX_CHARS: usize = 64;
+
+/// DLNA 媒体服务设置，对应 `[dlna]` 段。
+///
+/// 只共享 `mount_ids` 中列出的共享目录，且全部为只读；DLNA 协议本身没有认证，
+/// 因此只应在可信局域网内开启。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DlnaSettings {
+    /// 是否启用 DLNA，缺省关闭。
+    pub enabled: bool,
+    /// HTTP 端口，取值 1024–65535，缺省 8200。
+    pub port: u16,
+    /// 设备名称，取值 1–64 个字符，不含控制字符。
+    pub friendly_name: String,
+    /// 设备 UUID。首次加载时生成并持久化，保证客户端重启后仍识别为同一设备；不由界面修改。
+    pub uuid: String,
+    /// 对外共享的共享目录 id 列表，空表示不共享任何目录。
+    pub mount_ids: Vec<String>,
+}
+
+impl Default for DlnaSettings {
+    /// 缺省值：关闭，端口 8200，名称为 WebStudio，不共享任何目录。
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_DLNA_PORT,
+            friendly_name: DEFAULT_DLNA_NAME.to_string(),
+            uuid: String::new(),
+            mount_ids: Vec::new(),
+        }
+    }
+}
+
+impl DlnaSettings {
+    /// 校验端口与设备名称。共享目录 id 是否存在由管理器检查，这里不接触目录列表。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.port < MIN_PORT {
+            return Err(format!("DLNA 端口需在 {MIN_PORT}-65535 之间"));
+        }
+        let name = self.friendly_name.trim();
+        if name.is_empty() || name.chars().count() > DLNA_NAME_MAX_CHARS {
+            return Err(format!("设备名称需为 1-{DLNA_NAME_MAX_CHARS} 个字符"));
+        }
+        if name.chars().any(char::is_control) {
+            return Err("设备名称不能包含控制字符".to_string());
+        }
+        Ok(())
     }
 }
 
