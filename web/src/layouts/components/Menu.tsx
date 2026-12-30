@@ -122,6 +122,8 @@ export default memo((props: IMenuProps) => {
       className={classnames(Style.menuPanel2, menuTheme === 'dark' ? Style.menuDark : Style.menuLight)}
       value={location.pathname}
       theme={menuTheme}
+      // 手风琴模式：同一时间只展开一个分组，展开新分组时自动收起其他分组
+      expandMutex
       collapsed={globalState.collapsed}
       operations={props.showOperation ? <div className={Style.menuTip}>{bottomText}</div> : undefined}
       logo={props.showLogo ? <MenuLogo collapsed={globalState.collapsed} /> : undefined}
