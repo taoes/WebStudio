@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Alert, Card, Tabs } from 'tdesign-react';
 import { useSearchParams } from 'react-router-dom';
 import { useI18n } from 'i18n';
+import styles from './index.module.less';
 import Dlna from '../Dlna';
 import Ftp from '../Ftp';
 import WebDav from '../WebDav';
@@ -40,7 +41,7 @@ export default memo(() => {
   };
 
   return (
-    <Tabs value={active} onChange={handleChange}>
+    <Tabs className={styles.tabs} value={active} onChange={handleChange}>
       <Tabs.TabPanel value='webdav' label='WebDAV'>
         <WebDav />
       </Tabs.TabPanel>
