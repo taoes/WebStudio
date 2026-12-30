@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use axum::Router;
-use axum::routing::{any, get, post, put};
+use axum::middleware;
+use axum::routing::{any, delete, get, post, put};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
@@ -16,6 +17,8 @@ use crate::api::{self, AppState};
 /// - 其余路径由 `web_dir` 下的前端构建产物提供；找不到文件时回退到 `index.html`，
 ///   以支持前端 history 路由刷新。
 pub fn build_router(web_dir: &Path, state: AppState) -> Router {
+    // 访问控制中间件需要共享状态，在 state 被 with_state 消耗前克隆一份。
+    let guard_state = state.clone();
     // 回退文件：SPA 入口。目录不存在时请求会得到 404，启动时由 main 打印提示。
     let index = ServeFile::new(web_dir.join("index.html"));
     // 注意用 fallback 而不是 not_found_service：SPA 回退需要保持 200 状态码。
@@ -76,10 +79,26 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         )
         // 总览接口，需要登录。
         .route("/api/overview", get(api::overview::get_overview))
+        // SSL 证书接口，均需登录；各处理函数内部自行校验 token。
+        .route("/api/ssl/certs", get(api::ssl::list_certs))
+        .route("/api/ssl/certs/import", post(api::ssl::import_cert))
+        .route("/api/ssl/certs/acme", post(api::ssl::create_acme))
+        .route("/api/ssl/certs/{id}", delete(api::ssl::delete_cert))
+        .route("/api/ssl/certs/{id}/renew", post(api::ssl::renew_cert))
+        // IP 访问管理接口，均需登录。
+        .route("/api/ipaccess", get(api::ipaccess::get_state))
+        .route("/api/ipaccess/mode", put(api::ipaccess::put_mode))
+        .route("/api/ipaccess/{kind}", post(api::ipaccess::create_rule))
+        .route(
+            "/api/ipaccess/{kind}/{id}",
+            put(api::ipaccess::update_rule).delete(api::ipaccess::delete_rule),
+        )
         // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
         .route("/api/{*rest}", any(api::not_found))
         .with_state(state)
         .fallback_service(static_files)
+        // 访问控制最外层：被拒绝的来源连接接口与静态资源都得不到响应。
+        .layer(middleware::from_fn_with_state(guard_state, api::ipaccess::access_guard))
         .layer(TraceLayer::new_for_http())
 }
 
@@ -90,7 +109,9 @@ mod tests {
     use std::sync::Arc;
 
     use axum::body::{Body, to_bytes};
-    use axum::http::{Request, StatusCode, header};
+    use axum::extract::ConnectInfo;
+    use axum::http::{Method, Request, StatusCode, header};
+    use std::net::SocketAddr;
     use tower::ServiceExt;
 
     use crate::auth::AuthService;
@@ -132,6 +153,10 @@ mod tests {
                 crate::fileservice::FileServiceManager::load(ConfigStore::new(&dir.0)).expect("加载文件服务配置"),
             ),
             sysmon: Arc::new(crate::sysmon::SysMonitor::new()),
+            ssl: Arc::new(crate::ssl::SslManager::load(ConfigStore::new(&dir.0)).expect("加载证书配置")),
+            ipaccess: Arc::new(
+                crate::ipaccess::IpAccessManager::load(ConfigStore::new(&dir.0)).expect("加载 IP 访问配置"),
+            ),
         };
         let app = build_router(&dir.0, state);
         (dir, app)
@@ -337,5 +362,143 @@ mod tests {
             .unwrap();
         let (status, _) = send(&app, request).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    /// 构造带 JSON 请求体的请求；`token` 为 None 时不带认证头。
+    fn json_request(method: Method, path: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder.body(Body::from(body.to_string())).unwrap()
+    }
+
+    /// 为请求设置 TCP 对端地址（`ConnectInfo`），模拟真实的来源 IP。
+    fn from_peer(mut request: Request<Body>, peer: &str) -> Request<Body> {
+        let addr: SocketAddr = peer.parse().expect("测试地址格式正确");
+        request.extensions_mut().insert(ConnectInfo(addr));
+        request
+    }
+
+    #[tokio::test]
+    async fn ip_黑名单生效后远程请求被拒绝而其他地址放行() {
+        let (_dir, app) = test_app("ip-black");
+        let token = login_token(&app, "admin", "admin").await;
+        let local = "127.0.0.1:5000";
+
+        let add = from_peer(
+            json_request(Method::POST, "/api/ipaccess/blacklist", Some(&token), serde_json::json!({ "ip": "10.0.0.9", "remark": "测试" })),
+            local,
+        );
+        let (status, body) = send(&app, add).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let mode = from_peer(
+            json_request(Method::PUT, "/api/ipaccess/mode", Some(&token), serde_json::json!({ "mode": "blacklist" })),
+            local,
+        );
+        let (status, body) = send(&app, mode).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, body) = send(&app, from_peer(get_request("/api/health", None), "10.0.0.9:6000")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(body.contains("\"ret\":403"), "应为 JSON 错误: {body}");
+
+        let (status, _) = send(&app, from_peer(get_request("/api/health", None), "10.0.0.8:6000")).await;
+        assert_eq!(status, StatusCode::OK);
+        // 回环地址始终放行，即使它在黑名单中也不受影响。
+        let (status, _) = send(&app, from_peer(get_request("/api/health", None), local)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn ip_白名单模式不能把当前远程地址锁在外面() {
+        let (_dir, app) = test_app("ip-lock");
+        let token = login_token(&app, "admin", "admin").await;
+        let mode = from_peer(
+            json_request(Method::PUT, "/api/ipaccess/mode", Some(&token), serde_json::json!({ "mode": "whitelist" })),
+            "192.168.1.20:5000",
+        );
+        let (status, body) = send(&app, mode).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body.contains("拒之门外"), "应提示防锁死: {body}");
+    }
+
+    #[tokio::test]
+    async fn ip_名单条目非法或重复被拒绝() {
+        let (_dir, app) = test_app("ip-invalid");
+        let token = login_token(&app, "admin", "admin").await;
+        let local = "127.0.0.1:5000";
+        let bad = from_peer(
+            json_request(Method::POST, "/api/ipaccess/whitelist", Some(&token), serde_json::json!({ "ip": "not-ip" })),
+            local,
+        );
+        let (status, _) = send(&app, bad).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let ok = || {
+            from_peer(
+                json_request(Method::POST, "/api/ipaccess/whitelist", Some(&token), serde_json::json!({ "ip": "192.168.1.1" })),
+                local,
+            )
+        };
+        assert_eq!(send(&app, ok()).await.0, StatusCode::OK);
+        assert_eq!(send(&app, ok()).await.0, StatusCode::BAD_REQUEST, "重复条目应被拒绝");
+
+        let unknown_kind = from_peer(
+            json_request(Method::POST, "/api/ipaccess/other", Some(&token), serde_json::json!({ "ip": "1.1.1.1" })),
+            local,
+        );
+        assert_eq!(send(&app, unknown_kind).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn ssl_导入不匹配的私钥被拒绝且自签证书可以生成() {
+        let (_dir, app) = test_app("ssl-flow");
+        let token = login_token(&app, "admin", "admin").await;
+
+        let acme = json_request(
+            Method::POST,
+            "/api/ssl/certs/acme",
+            Some(&token),
+            serde_json::json!({ "ca": "self_signed", "domains": ["app.test"], "key_algorithm": "EC256" }),
+        );
+        let (status, body) = send(&app, acme).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["cert"]["status"], "ready");
+        assert_eq!(json["cert"]["domains"][0], "app.test");
+
+        // 列表与响应都不能包含私钥
+        let (status, body) = send(&app, get_request("/api/ssl/certs", Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!body.contains("PRIVATE KEY"), "列表不应返回私钥: {body}");
+
+        let bad_import = json_request(
+            Method::POST,
+            "/api/ssl/certs/import",
+            Some(&token),
+            serde_json::json!({ "source": "paste", "cert_pem": "x", "key_pem": "y" }),
+        );
+        let (status, _) = send(&app, bad_import).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn ssl_acme_缺少令牌时直接返回_400() {
+        let (_dir, app) = test_app("ssl-token");
+        let token = login_token(&app, "admin", "admin").await;
+        let request = json_request(
+            Method::POST,
+            "/api/ssl/certs/acme",
+            Some(&token),
+            serde_json::json!({ "ca": "letsencrypt", "domains": ["app.example.com"], "key_algorithm": "RSA2048" }),
+        );
+        let (status, body) = send(&app, request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body.contains("令牌"), "{body}");
     }
 }

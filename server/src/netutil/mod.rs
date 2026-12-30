@@ -4,10 +4,12 @@
 //!
 //! - [`ip`]：按协议族（IPv4/IPv6）从本机网卡或外部接口获取公网 IP。
 //! - [`http`]：构造限定协议族、超时与代理的 `reqwest` 客户端。
+//! - [`ip_filter`]：IP 地址与网段的黑白名单判断，端口转发与 Web 访问管理共用。
 //!
 //! 业务模块只调用这里的函数，不反过来依赖业务模块，避免耦合。
 
 pub mod http;
+pub mod ip_filter;
 pub mod ip;
 
 use std::fmt;

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use super::filter::IpFilter;
+use crate::netutil::ip_filter::IpFilter;
 use super::limit::{GlobalLimits, RateLimiter};
 use super::model::Plan;
 use super::stats::{AccessLog, RuleStats};

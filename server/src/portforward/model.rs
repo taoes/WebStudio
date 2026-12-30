@@ -1,14 +1,14 @@
 //! 端口转发的配置模型与校验。
 //!
 //! 本文件只包含数据结构与纯函数：不读写文件、不创建网络监听。
-//! 因此可以脱离运行时单独测试，`store`、`manager` 与 `api` 层都依赖它，它只依赖 `filter`。
+//! 因此可以脱离运行时单独测试，`store`、`manager` 与 `api` 层都依赖它，它只依赖 `netutil::ip_filter`。
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
-use super::filter::{IpFilter, IpFilterMode};
+use crate::netutil::ip_filter::{IpFilter, IpFilterMode};
 
 /// 规则名称允许的最大字符数（按 `char` 计数）。
 pub const MAX_NAME_CHARS: usize = 64;

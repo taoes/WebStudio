@@ -7,6 +7,10 @@ mod auth;
 #[allow(dead_code, unused_imports)]
 mod ddns;
 mod fileservice;
+// SSL 证书管理：导入、自签与 ACME 自动申请续期。
+mod ssl;
+// IP 访问管理：白名单与黑名单模式限制可访问本服务的来源地址。
+mod ipaccess;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -22,6 +26,7 @@ mod webhook;
 // 系统监控：后台采样 CPU、内存、网速与进程信息，供总览页使用。
 mod sysmon;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,7 +39,9 @@ use crate::auth::AuthService;
 use crate::config::{Config, ConfigStore};
 use crate::ddns::DdnsManager;
 use crate::fileservice::FileServiceManager;
+use crate::ipaccess::IpAccessManager;
 use crate::portforward::PortForwardManager;
+use crate::ssl::SslManager;
 
 /// 默认日志级别；可通过 `RUST_LOG` 覆盖，例如 `RUST_LOG=debug`。
 const DEFAULT_LOG_FILTER: &str = "webstudio_server=info,tower_http=info";
@@ -93,6 +100,17 @@ async fn main() -> Result<()> {
             .with_context(|| format!("加载文件服务配置失败: {}", config.config_dir.display()))?,
     );
     fileservice.clone().start_enabled().await;
+    // SSL 证书：加载 ssl.toml，并启动每小时一次的自动续期检查。
+    let ssl = Arc::new(
+        SslManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载证书配置失败: {}", config.config_dir.display()))?,
+    );
+    ssl.clone().spawn_renew_loop();
+    // IP 访问管理：加载 ipaccess.toml，访问限制由中间件在每个请求上执行。
+    let ipaccess = Arc::new(
+        IpAccessManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载 IP 访问配置失败: {}", config.config_dir.display()))?,
+    );
     // 系统监控：启动后台采样循环，每 2 秒采集一次。
     let sysmon = Arc::new(sysmon::SysMonitor::new());
     sysmon::SysMonitor::spawn(sysmon.clone());
@@ -103,6 +121,8 @@ async fn main() -> Result<()> {
         ddns: Arc::new(ddns),
         fileservice,
         sysmon,
+        ssl,
+        ipaccess,
     };
 
     let app = app::build_router(&config.web_dir, state);
@@ -111,7 +131,7 @@ async fn main() -> Result<()> {
         .with_context(|| format!("绑定监听地址失败: {}", config.addr))?;
 
     tracing::info!(addr = %config.addr, web_dir = %config.web_dir.display(), "WebStudio 后端已启动");
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("HTTP 服务异常退出")?;

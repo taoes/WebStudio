@@ -6,8 +6,10 @@
 pub mod auth;
 pub mod ddns;
 pub mod fileservice;
+pub mod ipaccess;
 pub mod overview;
 pub mod portforward;
+pub mod ssl;
 
 use std::sync::Arc;
 
@@ -15,13 +17,16 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use axum::http::HeaderMap;
 
 use crate::auth::{AuthError, AuthService};
 use crate::ddns::{DdnsError, DdnsManager};
 use crate::fileservice::FileServiceManager;
+use crate::ipaccess::{IpAccessError, IpAccessManager};
 use crate::portforward::{PortForwardError, PortForwardManager};
+use crate::ssl::{SslError, SslManager};
 use crate::sysmon::SysMonitor;
 
 /// 成功时的业务返回码。
@@ -40,6 +45,10 @@ pub struct AppState {
     pub fileservice: Arc<FileServiceManager>,
     /// 系统监控采样器，总览页读取其历史与最新数据。
     pub sysmon: Arc<SysMonitor>,
+    /// SSL 证书管理器，内部通过互斥锁保护证书列表，并在后台执行 ACME 申请。
+    pub ssl: Arc<SslManager>,
+    /// IP 访问管理器，内部通过互斥锁保护设置，请求处理时读取不可变的策略。
+    pub ipaccess: Arc<IpAccessManager>,
 }
 
 /// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
@@ -113,6 +122,34 @@ impl From<PortForwardError> for ApiError {
     }
 }
 
+impl From<SslError> for ApiError {
+    /// 把证书错误映射为 HTTP 状态码：参数不合法为 400，证书不存在为 404，其余为 500。
+    fn from(err: SslError) -> Self {
+        match err {
+            SslError::Invalid(msg) | SslError::Acme(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            SslError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("证书不存在: {id}")),
+            other => {
+                tracing::error!(error = %other, "证书模块内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<IpAccessError> for ApiError {
+    /// 把 IP 访问管理错误映射为 HTTP 状态码：参数不合法为 400，条目不存在为 404，其余为 500。
+    fn from(err: IpAccessError) -> Self {
+        match err {
+            IpAccessError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            IpAccessError::NotFound(what) => Self::new(StatusCode::NOT_FOUND, format!("条目不存在: {what}")),
+            other => {
+                tracing::error!(error = %other, "IP 访问管理内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
 impl From<DdnsError> for ApiError {
     /// 把动态域名错误映射为 HTTP 状态码：参数不合法为 400，任务不存在为 404，其余为 500。
     fn from(err: DdnsError) -> Self {
@@ -141,6 +178,12 @@ pub(super) async fn require_login(state: &AppState, headers: &HeaderMap) -> Resu
         })?
         .map_err(ApiError::from)?;
     Ok(())
+}
+
+/// 把接口中的字符串枚举取值（如 `letsencrypt`、`RSA2048`）解析为类型。取值不合法时返回 400。
+pub(super) fn parse_enum<T: DeserializeOwned>(text: &str, label: &str) -> Result<T, ApiError> {
+    serde_json::from_value(serde_json::Value::String(text.trim().to_string()))
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, format!("不支持的{label}: {text}")))
 }
 
 /// 健康检查响应。

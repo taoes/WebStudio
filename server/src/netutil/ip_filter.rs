@@ -1,9 +1,9 @@
-//! IP 过滤：黑名单与白名单，对应规则的「IP 过滤模式」与「IP 过滤列表」。
+//! IP 过滤：黑名单与白名单。端口转发规则的「IP 过滤模式」与「IP 过滤列表」，以及 Web 服务的 IP 访问管理共用本模块。
 //!
 //! 列表条目可以是单个 IP（如 `192.168.1.10`、`240e::1`）或 CIDR 网段（如 `10.0.0.0/8`）。
 //! 本模块只依赖标准库与 serde，不依赖其他业务模块，因此可被模型校验与运行时共同使用。
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +117,35 @@ impl IpFilter {
     }
 }
 
+/// 把用户输入的单个 IP 或网段规范化为统一文本，供保存与去重使用。
+///
+/// - 去掉首尾空白；网段的主机位清零，例如 `10.1.2.3/8` 规范为 `10.0.0.0/8`；
+/// - 前缀长度为最大值（单个地址）时不带前缀，例如 `192.168.1.5/32` 规范为 `192.168.1.5`。
+///
+/// 非法输入返回面向用户的错误信息。
+pub fn normalize_entry(text: &str) -> Result<String, String> {
+    let cidr = Cidr::parse(text)?;
+    let max_prefix = if cidr.network.is_ipv4() { 32 } else { 128 };
+    let network = match cidr.network {
+        IpAddr::V4(addr) => IpAddr::V4(Ipv4Addr::from(mask_bits(u128::from(u32::from(addr)), 32, cidr.prefix) as u32)),
+        IpAddr::V6(addr) => IpAddr::V6(Ipv6Addr::from(mask_bits(u128::from(addr), 128, cidr.prefix))),
+    };
+    if cidr.prefix == max_prefix {
+        Ok(network.to_string())
+    } else {
+        Ok(format!("{network}/{}", cidr.prefix))
+    }
+}
+
+/// 把地址的低 `bits - prefix` 位清零，只保留高 `prefix` 位（网络地址）。
+fn mask_bits(value: u128, bits: u32, prefix: u8) -> u128 {
+    if prefix == 0 {
+        return 0;
+    }
+    let host_bits = bits - u32::from(prefix);
+    (value >> host_bits) << host_bits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +193,16 @@ mod tests {
         assert!(IpFilter::new(IpFilterMode::Blacklist, &list(&["not-an-ip"])).is_err());
         assert!(IpFilter::new(IpFilterMode::Blacklist, &list(&["10.0.0.0/33"])).is_err());
         assert!(IpFilter::new(IpFilterMode::Blacklist, &list(&["::1/129"])).is_err());
+    }
+
+    #[test]
+    fn 规范化统一文本并清零主机位() {
+        assert_eq!(normalize_entry(" 10.1.2.3/8 ").unwrap(), "10.0.0.0/8");
+        assert_eq!(normalize_entry("192.168.1.5/32").unwrap(), "192.168.1.5");
+        assert_eq!(normalize_entry("192.168.1.5").unwrap(), "192.168.1.5");
+        assert_eq!(normalize_entry("240E:1234::1/16").unwrap(), "240e::/16");
+        assert!(normalize_entry("bad").is_err());
+        assert!(normalize_entry("10.0.0.0/40").is_err());
     }
 
     #[test]

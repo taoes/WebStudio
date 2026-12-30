@@ -18,7 +18,7 @@ use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::watch;
 
 use super::error::PortForwardError;
-use super::filter::IpFilter;
+use crate::netutil::ip_filter::IpFilter;
 use super::limit::{GlobalLimits, RateLimiter};
 use super::model::{self, Plan, RuleRecord, RuleSpec, Settings};
 use super::runtime::RuleContext;
