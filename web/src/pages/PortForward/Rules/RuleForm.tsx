@@ -12,6 +12,7 @@ import {
 } from 'services/portforward';
 import { useI18n } from 'i18n';
 import { NETWORK_OPTIONS } from '../format';
+import Space from 'tdesign-react/es/space/Space';
 
 interface IRuleFormProps {
   /** 是否显示弹窗。 */
@@ -30,7 +31,17 @@ function toSpec(rule?: RuleView): RuleSpec {
     return { ...defaultRuleSpec };
   }
   // 去掉运行状态与统计字段，只保留可编辑内容
-  const { id: _id, status: _status, error: _error, listeners: _listeners, upload_bytes: _up, download_bytes: _down, tcp_connections: _tcp, udp_sessions: _udp, ...spec } = rule;
+  const {
+    id: _id,
+    status: _status,
+    error: _error,
+    listeners: _listeners,
+    upload_bytes: _up,
+    download_bytes: _down,
+    tcp_connections: _tcp,
+    udp_sessions: _udp,
+    ...spec
+  } = rule;
   return spec;
 }
 
@@ -94,12 +105,12 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
     <Drawer
       header={t(isEdit ? '编辑转发规则' : '添加转发规则')}
       visible={visible}
-      size={custom ? '680px' : '600px'}
+      size='33%'
       confirmBtn={{ content: t(isEdit ? '保存' : '添加'), loading: submitting }}
       cancelBtn={t('取消')}
       onConfirm={handleSubmit}
       onClose={onClose}
-      closeOnOverlayClick
+      closeOnOverlayClick={false}
       destroyOnClose
     >
       <div style={{ paddingRight: 8 }}>
@@ -115,6 +126,7 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
         </Field>
 
         <Field label={t('转发类型')}>
+          <Space>
           <Checkbox
             checked={allChecked}
             indeterminate={selectedCount > 0 && !allChecked}
@@ -127,6 +139,7 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
             options={NETWORK_OPTIONS}
             onChange={(values) => patch({ networks: values as Network[] })}
           />
+          </Space>
         </Field>
 
         {custom && (
@@ -161,7 +174,11 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
 
         {custom && (
           <Field label={t('监听地址')} hint={t('没有特殊需求留空即可，填写后地址族需与转发类型一致')}>
-            <Input value={spec.listen_addr} placeholder={t('没有特殊需求留空即可')} onChange={(value) => patch({ listen_addr: value })} />
+            <Input
+              value={spec.listen_addr}
+              placeholder={t('没有特殊需求留空即可')}
+              onChange={(value) => patch({ listen_addr: value })}
+            />
           </Field>
         )}
 
@@ -174,11 +191,19 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
         </Field>
 
         <Field label={t('目标地址')} hint={t('可以是 IP 或域名')}>
-          <Input value={spec.target_host} placeholder={t('目标地址，可填IP或域名')} onChange={(value) => patch({ target_host: value })} />
+          <Input
+            value={spec.target_host}
+            placeholder={t('目标地址，可填IP或域名')}
+            onChange={(value) => patch({ target_host: value })}
+          />
         </Field>
 
         <Field label={t('目标端口')} hint={t('单个端口表示所有监听端口都转发到它；否则数量需与监听端口一致')}>
-          <Input value={spec.target_port} placeholder={t('目标端口')} onChange={(value) => patch({ target_port: value })} />
+          <Input
+            value={spec.target_port}
+            placeholder={t('目标端口')}
+            onChange={(value) => patch({ target_port: value })}
+          />
         </Field>
 
         {custom && (

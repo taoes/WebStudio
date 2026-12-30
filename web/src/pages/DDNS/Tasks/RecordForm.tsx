@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Dialog, Input, InputNumber, MessagePlugin, Radio, Space, Textarea } from 'tdesign-react';
+import { Button, Drawer, Input, InputNumber, MessagePlugin, Radio, Space, Textarea } from 'tdesign-react';
 import { defaultRecord, DomainSpec, RecordSpec, RecordType } from 'services/ddns';
 import { useI18n } from 'i18n';
 import Field from '../Field';
@@ -49,11 +49,11 @@ export default function RecordForm({ visible, record, onClose, onConfirm }: IRec
   };
 
   return (
-    <Dialog
+    <Drawer
       header={record ? t('编辑解析记录') : t('添加解析记录')}
       visible={visible}
-      width={640}
-      top="4vh"
+      size='33%'
+      closeOnOverlayClick={false}
       onClose={onClose}
       onCancel={onClose}
       confirmBtn={{ content: t('确定'), theme: 'primary' }}
@@ -63,29 +63,33 @@ export default function RecordForm({ visible, record, onClose, onConfirm }: IRec
     >
       <div>
         <Field label={t('备注')} hint={t('仅用于展示，可留空')}>
-          <Input value={spec.remark} onChange={(value) => patch({ remark: String(value) })} placeholder={t('例如 家庭宽带')} />
+          <Input
+            value={spec.remark}
+            onChange={(value) => patch({ remark: String(value) })}
+            placeholder={t('例如 家庭宽带')}
+          />
         </Field>
         <Field label={t('记录名')} hint={t('每行一个，支持 web、@ 或完整域名，如 web.example.com')}>
-          <Textarea value={names} onChange={(value) => setNames(String(value))} autosize={{ minRows: 3, maxRows: 6 }} placeholder={'web\napi\n@'} />
+          <Textarea
+            value={names}
+            onChange={(value) => setNames(String(value))}
+            autosize={{ minRows: 3, maxRows: 6 }}
+            placeholder={'web\napi\n@'}
+          />
         </Field>
         <Field label={t('记录类型')}>
           <Radio.Group value={spec.record_type} onChange={(value) => patch({ record_type: value as RecordType })}>
-            <Radio.Button value="AAAA">AAAA（IPv6）</Radio.Button>
-            <Radio.Button value="A">A（IPv4）</Radio.Button>
+            <Radio.Button value='AAAA'>AAAA（IPv6）</Radio.Button>
+            <Radio.Button value='A'>A（IPv4）</Radio.Button>
           </Radio.Group>
         </Field>
         <Field label={t('记录内容')} hint={t('可使用 {ipv4Addr}、{ipv6Addr} 等变量，也可以直接写固定地址')}>
-          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <Space direction='vertical' size={8} style={{ width: '100%' }}>
             <Input value={spec.content} onChange={(value) => patch({ content: String(value) })} />
             <Space size={8}>
               {CONTENT_VARS.map((item) => (
-                <Button
-                  key={item.value}
-                  size="small"
-                  variant="outline"
-                  onClick={() => patch({ content: `${spec.content}${item.value}` })}
-                >
-                  {t('插入')} {item.label}
+                <Button key={item.value} size='small' variant='outline' onClick={() => patch({ content: item.value })}>
+                  {t('替换为')} {item.label}
                 </Button>
               ))}
             </Space>
@@ -96,7 +100,7 @@ export default function RecordForm({ visible, record, onClose, onConfirm }: IRec
             value={spec.ttl}
             min={0}
             max={86400}
-            theme="normal"
+            theme='normal'
             onChange={(value) => patch({ ttl: Number(value) || 0 })}
           />
         </Field>
@@ -104,7 +108,7 @@ export default function RecordForm({ visible, record, onClose, onConfirm }: IRec
           <Input value={spec.line} onChange={(value) => patch({ line: String(value) })} placeholder={t('默认线路')} />
         </Field>
       </div>
-    </Dialog>
+    </Drawer>
   );
 }
 

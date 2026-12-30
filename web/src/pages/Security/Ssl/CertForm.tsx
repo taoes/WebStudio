@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Button, Dialog, Input, MessagePlugin, Select, Switch, Textarea } from 'tdesign-react';
+import { Button, Drawer, Input, MessagePlugin, Select, Switch, Textarea } from 'tdesign-react';
 import { AcmeCa, createAcmeCert, importCert, KeyAlgorithm, SslSource } from 'services/ssl';
 import { useI18n } from 'i18n';
 import Field from '../Field';
@@ -259,11 +259,11 @@ export default function CertForm({ visible, onClose, onSaved }: CertFormProps) {
   const isSelfSigned = state.ca === 'self_signed';
 
   return (
-    <Dialog
+    <Drawer
       header={t('添加证书')}
       visible={visible}
-      width={640}
-      top='4vh'
+      size='33%'
+      closeOnOverlayClick={false}
       confirmBtn={{ content: t('添加'), loading: submitting }}
       cancelBtn={t('取消')}
       onConfirm={handleSubmit}
@@ -426,6 +426,6 @@ export default function CertForm({ visible, onClose, onSaved }: CertFormProps) {
           </>
         )}
       </div>
-    </Dialog>
+    </Drawer>
   );
 }
