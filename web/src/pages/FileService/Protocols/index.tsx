@@ -21,7 +21,7 @@ const parseTab = (value: string | null): TabValue =>
 const SmbPlaceholder = memo(() => {
   const { t } = useI18n();
   return (
-    <Card bordered>
+    <Card bordered={false}>
       <Alert theme='info' message={t('SMB 支持尚未实现，当前仅保留入口。')} />
     </Card>
   );

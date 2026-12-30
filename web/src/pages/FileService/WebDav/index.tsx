@@ -53,13 +53,13 @@ export default memo(() => {
   };
 
   if (!state || !status) {
-    return <Card bordered>{t('正在加载设置…')}</Card>;
+    return <Card bordered={false}>{t('正在加载设置…')}</Card>;
   }
 
   return (
     <>
       <WarningsAlert warnings={state.warnings} />
-      <Card bordered>
+      <Card bordered={false}>
         <Alert
           theme='info'
           style={{ marginBottom: 16 }}
