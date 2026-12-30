@@ -12,6 +12,7 @@ import {
 } from 'tdesign-icons-react';
 import Placeholder from 'pages/Placeholder';
 import { IRouter } from '../index';
+import type { IpRuleKind } from 'services/ipaccess';
 
 /**
  * 生成占位页组件。功能页实现后，直接把 Component 换成真实页面即可。
@@ -19,6 +20,18 @@ import { IRouter } from '../index';
  * @param source 对应 lucky 管理后台的页面 hash
  */
 const placeholder = (title: string, source: string) => () => <Placeholder title={title} source={source} />;
+
+/**
+ * 生成 IP 名单页的懒加载组件。白名单与黑名单共用 pages/Security/IpAccess/Lists，
+ * 这里包装一层并传入 kind，使两个路由各自展示对应的名单。
+ * @param kind 名单种类
+ */
+const ipRuleListPage = (kind: IpRuleKind) =>
+  lazy(() =>
+    import('pages/Security/IpAccess/Lists').then((module) => ({
+      default: () => <module.default kind={kind} />,
+    })),
+  );
 
 /**
  * lucky 管理后台菜单结构（与 lucky 的 web/adminviews/src/components/Pmenu.vue 保持一致）：
@@ -143,28 +156,28 @@ const luckyRoutes: IRouter[] = [
     children: [
       {
         path: 'ip-filter',
-        meta: { title: 'IP过滤设置' },
+        meta: { title: 'IP访问管理' },
         children: [
           {
-            path: 'whitelist-settings',
-            Component: placeholder('白名单设置', '#whitelistset'),
-            meta: { title: '白名单设置' },
+            path: 'access-settings',
+            Component: lazy(() => import('pages/Security/IpAccess/Settings')),
+            meta: { title: '访问设置' },
           },
           {
             path: 'whitelists',
-            Component: placeholder('白名单列表', '#whitelists'),
+            Component: ipRuleListPage('whitelist'),
             meta: { title: '白名单列表' },
           },
           {
             path: 'blacklists',
-            Component: placeholder('黑名单列表', '#blacklists'),
+            Component: ipRuleListPage('blacklist'),
             meta: { title: '黑名单列表' },
           },
         ],
       },
       {
         path: 'ssl',
-        Component: placeholder('SSL证书', '#ssl'),
+        Component: lazy(() => import('pages/Security/Ssl')),
         meta: { title: 'SSL证书' },
       },
     ],

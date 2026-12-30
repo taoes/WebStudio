@@ -4,6 +4,7 @@ import fileservice from './fileservice';
 import logs from './logs';
 import overview from './overview';
 import portforward from './portforward';
+import security from './security';
 
 /**
  * 英文字典：键为中文原文，值为英文。各模块各自维护一个文件，避免多人修改同一文件。
@@ -16,6 +17,7 @@ const en: Record<string, string> = {
   ...logs,
   ...overview,
   ...portforward,
+  ...security,
 };
 
 export default en;
