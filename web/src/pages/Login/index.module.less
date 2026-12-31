@@ -63,6 +63,20 @@
   margin-bottom: 16px;
 }
 
+/* 密码框右侧的显示/隐藏切换按钮：只有图标本身可点击，鼠标悬浮时显示手型光标 */
+.passwordToggle {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--td-text-color-placeholder);
+
+  &:hover,
+  &:focus-visible {
+    color: var(--td-text-color-primary);
+    outline: none;
+  }
+}
+
 .title {
   font-size: 36px;
   line-height: 44px;

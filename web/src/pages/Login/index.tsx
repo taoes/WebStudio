@@ -120,19 +120,34 @@ export default memo(() => {
             <Input size='large' placeholder={t('请输入用户名')} prefixIcon={<UserIcon />} onEnter={handleEnter} />
           </FormItem>
           <FormItem name='password' rules={[{ required: true, message: t('请输入密码'), type: 'error' }]}>
+            {/*
+              密码框不开启 clearable：TDesign 的 clearable 会在鼠标悬浮且有内容时用“清除”图标替换 suffixIcon，
+              移开后又恢复明文按钮，导致明文切换与清除相互冲突。这里只保留一个明确的显示/隐藏切换按钮。
+            */}
             <Input
               size='large'
               type={showPassword ? 'text' : 'password'}
-              clearable
               placeholder={t('请输入密码')}
               prefixIcon={<LockOnIcon />}
               onEnter={handleEnter}
               suffixIcon={
-                showPassword ? (
-                  <BrowseIcon onClick={() => setShowPassword(false)} />
-                ) : (
-                  <BrowseOffIcon onClick={() => setShowPassword(true)} />
-                )
+                <span
+                  className={Style.passwordToggle}
+                  role='button'
+                  tabIndex={0}
+                  aria-label={showPassword ? t('隐藏密码') : t('显示密码')}
+                  title={showPassword ? t('隐藏密码') : t('显示密码')}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  onKeyDown={(e) => {
+                    // 键盘用户可用 Enter / 空格切换，避免只能鼠标操作。
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setShowPassword((visible) => !visible);
+                    }
+                  }}
+                >
+                  {showPassword ? <BrowseIcon /> : <BrowseOffIcon />}
+                </span>
               }
             />
           </FormItem>
