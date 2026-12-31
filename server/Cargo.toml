@@ -19,9 +19,10 @@ libunftp = "0.27.2"
 percent-encoding = "2.3.2"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+futures-util = "0.3.34"
 sha1 = "0.11.0"
 socket2 = "0.6.7"
 sysinfo = "0.38.4"

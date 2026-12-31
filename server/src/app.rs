@@ -100,6 +100,19 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
             put(api::wol::update_device).delete(api::wol::delete_device),
         )
         .route("/api/wol/devices/{id}/wake", post(api::wol::wake_device))
+        // Web 服务（反向代理）规则接口，均需登录。`/rules/order` 是字面路径，axum 会优先于 `/rules/{id}` 匹配。
+        .route(
+            "/api/webservice/rules",
+            get(api::webservice::list_rules).post(api::webservice::create_rule),
+        )
+        .route("/api/webservice/rules/order", put(api::webservice::reorder_rules))
+        .route(
+            "/api/webservice/rules/{id}",
+            put(api::webservice::update_rule).delete(api::webservice::delete_rule),
+        )
+        .route("/api/webservice/rules/{id}/enabled", post(api::webservice::set_rule_enabled))
+        .route("/api/webservice/rules/{id}/logs", get(api::webservice::rule_logs))
+        .route("/api/webservice/logs", get(api::webservice::all_logs))
         // 具体路由优先于通配路由，因此上面的接口不会落入 404 分支。
         .route("/api/{*rest}", any(api::not_found))
         .with_state(state)
@@ -165,6 +178,9 @@ mod tests {
                 crate::ipaccess::IpAccessManager::load(ConfigStore::new(&dir.0)).expect("加载 IP 访问配置"),
             ),
             wol: Arc::new(crate::wol::WolManager::load(ConfigStore::new(&dir.0)).expect("加载网络唤醒配置")),
+            webservice: Arc::new(
+                crate::webservice::WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载 Web 服务配置"),
+            ),
         };
         let app = build_router(&dir.0, state);
         (dir, app)

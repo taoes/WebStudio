@@ -36,6 +36,8 @@ pub enum ConfigModule {
     IpAccess,
     /// 网络唤醒设备列表（网卡 MAC、广播地址、端口、重复次数），文件为 `wol.toml`。
     Wol,
+    /// Web 服务（反向代理）规则列表，文件为 `webservice.toml`。
+    WebService,
 }
 
 impl ConfigModule {
@@ -50,6 +52,7 @@ impl ConfigModule {
             Self::Ssl => "ssl.toml",
             Self::IpAccess => "ipaccess.toml",
             Self::Wol => "wol.toml",
+            Self::WebService => "webservice.toml",
         }
     }
 }

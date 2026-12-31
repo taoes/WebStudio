@@ -1,0 +1,267 @@
+/* Web 服务（反向代理）规则页：列表、添加/编辑抽屉、访问日志与排序弹窗的样式。 */
+
+/* ---------- 列表页 ---------- */
+
+/* 顶部汇总栏：累计流量、规则数量与说明。 */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.summary b {
+  margin-left: 6px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+/* 监听列：锁图标、协议标签与地址端口同一行。 */
+.listenCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lockIcon {
+  color: var(--td-warning-color);
+}
+
+/* 转发列：域名标签与默认规则去向两行。 */
+.domainCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.defaultRoute {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--td-text-color-secondary);
+}
+
+.arrow {
+  color: var(--td-text-color-placeholder);
+}
+
+/* 流量单元格：上行、下行各占一行，数字等宽对齐。 */
+.traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.up {
+  color: var(--td-brand-color);
+}
+
+.down {
+  color: var(--td-success-color);
+}
+
+/* 访问日志弹窗的工具栏与状态码颜色。 */
+.logToolbar {
+  margin-bottom: 12px;
+}
+
+.statusOk {
+  color: var(--td-success-color);
+}
+
+.statusWarn {
+  color: var(--td-warning-color);
+}
+
+.statusError {
+  color: var(--td-error-color);
+}
+
+/* ---------- 调整顺序弹窗 ---------- */
+
+.orderList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.orderItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+.orderIndex {
+  width: 24px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+.orderName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 添加/编辑抽屉 ---------- */
+
+/* 抽屉表单的外层容器。container-type 让下方的容器查询以它的宽度为准（抽屉宽度随视口变化）。 */
+.formBody {
+  container-type: inline-size;
+  padding-right: 8px;
+}
+
+/* 表单一行：左侧标签宽 120px，右侧控件撑满。 */
+.fieldRow {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.fieldLabel {
+  width: 120px;
+  flex-shrink: 0;
+  padding-top: 6px;
+  padding-right: 16px;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.fieldControl {
+  flex: 1;
+  min-width: 0;
+}
+
+.fieldHint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 容器较窄（如 33% 抽屉嵌套子规则）时标签改为放在控件上方，保证文本框有足够宽度。 */
+@container (max-width: 560px) {
+  .fieldRow {
+    flex-direction: column;
+    margin-bottom: 12px;
+  }
+
+  .fieldLabel {
+    width: auto;
+    padding: 0 0 6px;
+    text-align: left;
+    align-items: flex-start;
+  }
+}
+
+/* “暂未生效”灰色标签：只保存、尚未参与转发。 */
+.pendingTag {
+  font-size: 12px;
+}
+
+/* 同一行内放多个控件（如复选框组、下拉加按钮）。 */
+.inlineRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* 带标题的分区，如 TCP 限速设置。 */
+.section {
+  margin: 8px 0 16px;
+  padding: 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.sectionTitle {
+  margin-bottom: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rateBox {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--td-component-stroke);
+  border-radius: var(--td-radius-default);
+}
+
+.rateTitle {
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+}
+
+.rateRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.rateLabel {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.rateUnit {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 子规则折叠面板的外边距与标题。 */
+.collapse {
+  margin-bottom: 12px;
+}
+
+.subHeader {
+  margin: 8px 0;
+  font-weight: 600;
+}
+
+.subActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.addSub {
+  margin: 8px 0 16px;
+}
+
+/* 子规则中的“安全设置”分组框。 */
+.securityBox {
+  margin: 8px 0 16px;
+  padding: 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.securityTitle {
+  margin-bottom: 12px;
+  font-weight: 600;
+}

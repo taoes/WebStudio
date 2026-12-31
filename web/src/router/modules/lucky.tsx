@@ -71,7 +71,7 @@ const luckyRoutes: IRouter[] = [
     children: [
       {
         path: 'rules',
-        Component: placeholder('反向代理规则列表', '#reverseproxylist'),
+        Component: lazy(() => import('pages/ReverseProxy/Rules')),
         meta: { title: '代理规则' },
       },
     ],

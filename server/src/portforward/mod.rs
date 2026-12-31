@@ -19,7 +19,7 @@ mod error;
 mod limit;
 mod manager;
 mod model;
-mod net;
+pub(crate) mod net;
 mod runtime;
 mod stats;
 mod stats_file;
