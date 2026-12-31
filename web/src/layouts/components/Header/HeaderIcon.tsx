@@ -12,7 +12,6 @@ import {
   UserCircleIcon,
 } from 'tdesign-icons-react';
 import { useAppDispatch, useAppSelector } from 'modules/store';
-import { toggleSetting } from 'modules/global';
 import { logout, selectUser } from 'modules/user';
 import { LOGIN_PATH } from 'utils/auth';
 import { useI18n } from 'i18n';
@@ -63,7 +62,7 @@ export default memo(() => {
 
   return (
     <Space align='center'>
-      <Badge className={Style.badge} count={6} dot={false} maxCount={99} shape='circle' showZero={false} size='medium'>
+      <Badge className={Style.badge} count={0} dot={false} maxCount={99} shape='circle' showZero={false} size='medium'>
         <Button className={Style.menuIcon} shape='square' size='large' variant='text' icon={<MailIcon />} />
       </Badge>
       <Popup content={t('代码仓库')} placement='bottom' showArrow destroyOnClose>
@@ -119,7 +118,7 @@ export default memo(() => {
           shape='square'
           size='large'
           variant='text'
-          onClick={() => dispatch(toggleSetting())}
+          onClick={() => navigate('/settings')}
           icon={<SettingIcon />}
         />
       </Popup>

@@ -18,10 +18,6 @@ export enum ELayout {
 export interface IGlobalState {
   loading: boolean;
   collapsed: boolean;
-  /**
-   * 是否显示面包屑导航
-   */
-  setting: boolean;
   version: string;
   color: string;
   /**
@@ -65,7 +61,6 @@ const loadMenuTheme = (): ETheme | null => {
 const initialState: IGlobalState = {
   loading: true,
   collapsed: window.innerWidth < 1000, // 宽度小于1000 菜单闭合
-  setting: false,
   version,
   theme: defaultTheme,
   systemTheme: false,
@@ -90,9 +85,6 @@ const globalSlice = createSlice({
       } else {
         state.collapsed = !!action.payload;
       }
-    },
-    toggleSetting: (state) => {
-      state.setting = !state.setting;
     },
     toggleShowHeader: (state) => {
       state.showHeader = !state.showHeader;
@@ -174,7 +166,6 @@ export const selectGlobal = (state: RootState) => state.global;
 
 export const {
   toggleMenu,
-  toggleSetting,
   toggleShowHeader,
   toggleShowBreadcrumbs,
   toggleShowFooter,

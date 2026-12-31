@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Row, Col, Radio, Switch } from 'tdesign-react';
+import { Card, Row, Col, Radio, Switch } from 'tdesign-react';
 import { useAppDispatch, useAppSelector } from 'modules/store';
 import {
   selectGlobal,
@@ -24,6 +24,11 @@ import System from 'assets/svg/assets-setting-auto.svg?component';
 
 import Style from './index.module.less';
 
+/**
+ * 页面配置按功能分为多个独立卡片（主题模式、菜单主题、主题色、导航布局、元素开关），
+ * 由设置页分别组合展示，避免所有选项挤在同一个区块里。
+ */
+
 enum ESettingTheme {
   system,
 }
@@ -32,7 +37,6 @@ enum ESettingTheme {
  * 菜单配色的选项。'follow' 表示跟随页面主题（store 中为 null）。
  */
 const MENU_FOLLOW = 'follow';
-
 
 const layoutList = [
   {
@@ -49,7 +53,8 @@ const layoutList = [
   },
 ];
 
-export default memo(() => {
+/** 主题模式卡片：明亮 / 黑暗 / 跟随系统。 */
+export const ThemeModeSection = memo(() => {
   const dispatch = useAppDispatch();
   const globalState = useAppSelector(selectGlobal);
   const { t } = useI18n();
@@ -82,21 +87,30 @@ export default memo(() => {
     }
   };
 
+  return (
+    <Card title={t('主题模式')} bordered>
+      <RadioRect
+        defaultValue={globalState.systemTheme ? ESettingTheme.system : globalState.theme}
+        onChange={handleThemeSwitch}
+        options={themeList}
+      />
+    </Card>
+  );
+});
+
+/** 菜单主题卡片：跟随主题 / 明亮 / 黑暗。 */
+export const MenuThemeSection = memo(() => {
+  const dispatch = useAppDispatch();
+  const globalState = useAppSelector(selectGlobal);
+  const { t } = useI18n();
+
   // 只接受明亮/黑暗，其余取值（含 null）都视为跟随页面主题
   const handleMenuThemeSwitch = (value: unknown) => {
     dispatch(switchMenuTheme(value === ETheme.light || value === ETheme.dark ? value : null));
   };
 
   return (
-    <div>
-      <div className={Style.settingTitle}>{t('主题模式')}</div>
-      <RadioRect
-        defaultValue={globalState.systemTheme ? ESettingTheme.system : globalState.theme}
-        onChange={handleThemeSwitch}
-        options={themeList}
-      />
-
-      <div className={Style.settingTitle}>{t('菜单主题')}</div>
+    <Card title={t('菜单主题')} bordered>
       <Radio.Group
         variant='default-filled'
         value={globalState.menuTheme ?? MENU_FOLLOW}
@@ -106,18 +120,48 @@ export default memo(() => {
         <Radio.Button value={ETheme.light}>{t('明亮')}</Radio.Button>
         <Radio.Button value={ETheme.dark}>{t('黑暗')}</Radio.Button>
       </Radio.Group>
+    </Card>
+  );
+});
 
-      <div className={Style.settingTitle}>{t('主题色')}</div>
+/** 主题色卡片。 */
+export const ColorSection = memo(() => {
+  const dispatch = useAppDispatch();
+  const globalState = useAppSelector(selectGlobal);
+  const { t } = useI18n();
+
+  return (
+    <Card title={t('主题色')} bordered>
       <RadioColor defaultValue={globalState.color} onChange={(value) => dispatch(switchColor(value))} />
+    </Card>
+  );
+});
 
-      <div className={Style.settingTitle}>{t('导航布局')}</div>
+/** 导航布局卡片：侧边 / 顶部 / 混合。 */
+export const LayoutSection = memo(() => {
+  const dispatch = useAppDispatch();
+  const globalState = useAppSelector(selectGlobal);
+  const { t } = useI18n();
+
+  return (
+    <Card title={t('导航布局')} bordered>
       <RadioRect
         defaultValue={globalState.layout}
         onChange={(value) => dispatch(switchLayout(value))}
         options={layoutList}
       />
+    </Card>
+  );
+});
 
-      <div className={Style.settingTitle}>{t('元素开关')}</div>
+/** 元素开关卡片：Header、Breadcrumbs、Footer 的显示开关。 */
+export const ElementSwitchSection = memo(() => {
+  const dispatch = useAppDispatch();
+  const globalState = useAppSelector(selectGlobal);
+  const { t } = useI18n();
+
+  return (
+    <Card title={t('元素开关')} bordered>
       <Row justify='space-between'>
         <Col>
           <div className={Style.settingSubTitle}>{t('显示 Header')}</div>
@@ -144,6 +188,6 @@ export default memo(() => {
           <Switch size='large' value={globalState.showFooter} onChange={() => dispatch(toggleShowFooter())} />
         </Col>
       </Row>
-    </div>
+    </Card>
   );
 });
