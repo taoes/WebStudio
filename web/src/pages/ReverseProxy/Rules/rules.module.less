@@ -1,0 +1,277 @@
+/* Web 服务（反向代理）规则页：列表、添加/编辑抽屉、访问日志与排序弹窗的样式。 */
+
+/* ---------- 列表页 ---------- */
+
+/* 顶部汇总栏：累计流量、规则数量与说明。 */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.summary b {
+  margin-left: 6px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+/* 监听列：锁图标、协议标签与地址端口同一行。 */
+.listenCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lockIcon {
+  color: var(--td-warning-color);
+}
+
+/* 转发列：域名标签与默认规则去向两行。 */
+.domainCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.defaultRoute {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--td-text-color-secondary);
+}
+
+.arrow {
+  color: var(--td-text-color-placeholder);
+}
+
+/* 流量单元格：上行、下行各占一行，数字等宽对齐。 */
+.traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.up {
+  color: var(--td-brand-color);
+}
+
+.down {
+  color: var(--td-success-color);
+}
+
+/* 访问日志弹窗的工具栏与状态码颜色。 */
+.logToolbar {
+  margin-bottom: 12px;
+}
+
+.statusOk {
+  color: var(--td-success-color);
+}
+
+.statusWarn {
+  color: var(--td-warning-color);
+}
+
+.statusError {
+  color: var(--td-error-color);
+}
+
+/* ---------- 调整顺序弹窗 ---------- */
+
+.orderList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.orderItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+.orderIndex {
+  width: 24px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+.orderName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 添加/编辑抽屉 ---------- */
+
+/* 抽屉内容区：超出高度时在抽屉内滚动，保证标题与底部按钮始终可见（与 DDNS 抽屉一致）。 */
+.drawer {
+  :global(.t-drawer__body) {
+    overflow-y: auto;
+  }
+}
+
+/* 抽屉内容区的容器。container-type 让下方的容器查询以它的宽度为准，抽屉宽度变化时布局随之调整。 */
+.formBody {
+  container-type: inline-size;
+  padding-right: 4px;
+}
+
+/* 表单一行：左侧标签宽 120px，右侧控件撑满。 */
+.fieldRow {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.fieldLabel {
+  width: 120px;
+  flex-shrink: 0;
+  padding-top: 6px;
+  padding-right: 16px;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.fieldControl {
+  flex: 1;
+  min-width: 0;
+}
+
+.fieldHint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 抽屉较窄（如 33%）时标签改为放在控件上方，控件撑满整行；宽度足够时保持左侧标签的布局。
+ * 注意 .fieldRow 的 align-items 为 flex-start，纵向排列时需要显式 stretch，否则控件只有内容宽度。 */
+@container (max-width: 560px) {
+  .fieldRow {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 12px;
+  }
+
+  .fieldLabel {
+    width: auto;
+    padding: 0 0 6px;
+    text-align: left;
+    align-items: flex-start;
+  }
+
+  .fieldControl {
+    width: 100%;
+  }
+}
+
+/* “暂未生效”灰色标签：只保存、尚未参与转发。 */
+.pendingTag {
+  font-size: 12px;
+}
+
+/* 同一行内放多个控件（如复选框组、下拉加按钮）。 */
+.inlineRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* 带标题的分组区块（与 DDNS 任务表单一致）：边框、标题行与标题右侧的操作按钮。 */
+.section {
+  margin: 8px 0 16px;
+  padding: 16px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.sectionTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rateBox {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--td-component-stroke);
+  border-radius: var(--td-radius-default);
+}
+
+.rateTitle {
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+}
+
+.rateRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.rateLabel {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.rateUnit {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 转发规则表格的单元格文字：超出列宽时省略，鼠标悬停可在表格中看到完整列宽内容。 */
+.ellipsisCell {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 子规则中的“安全设置”分组框。 */
+.securityBox {
+  margin: 8px 0 16px;
+  padding: 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+
+.securityTitle {
+  margin-bottom: 12px;
+  font-weight: 600;
+}

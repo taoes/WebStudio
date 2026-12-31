@@ -10,6 +10,7 @@ pub mod ipaccess;
 pub mod overview;
 pub mod portforward;
 pub mod ssl;
+pub mod webservice;
 pub mod wol;
 
 use std::sync::Arc;
@@ -29,6 +30,7 @@ use crate::ipaccess::{IpAccessError, IpAccessManager};
 use crate::portforward::{PortForwardError, PortForwardManager};
 use crate::ssl::{SslError, SslManager};
 use crate::sysmon::SysMonitor;
+use crate::webservice::{WebServiceError, WebServiceManager};
 use crate::wol::{WolError, WolManager};
 
 /// 成功时的业务返回码。
@@ -53,6 +55,8 @@ pub struct AppState {
     pub ipaccess: Arc<IpAccessManager>,
     /// 网络唤醒管理器，内部通过互斥锁保护设备列表，发送唤醒包时不持有锁。
     pub wol: Arc<WolManager>,
+    /// Web 服务（反向代理）管理器，内部通过互斥锁保护规则列表，监听与转发在各自任务中运行。
+    pub webservice: Arc<WebServiceManager>,
 }
 
 /// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
@@ -148,6 +152,20 @@ impl From<IpAccessError> for ApiError {
             IpAccessError::NotFound(what) => Self::new(StatusCode::NOT_FOUND, format!("条目不存在: {what}")),
             other => {
                 tracing::error!(error = %other, "IP 访问管理内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<WebServiceError> for ApiError {
+    /// 把 Web 服务错误映射为 HTTP 状态码：参数不合法为 400，规则不存在为 404，其余为 500。
+    fn from(err: WebServiceError) -> Self {
+        match err {
+            WebServiceError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            WebServiceError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("规则不存在: {id}")),
+            other => {
+                tracing::error!(error = %other, "Web 服务内部错误");
                 Self::internal()
             }
         }

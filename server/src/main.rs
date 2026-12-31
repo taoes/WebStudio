@@ -13,6 +13,8 @@ mod ssl;
 mod ipaccess;
 // 网络唤醒：保存设备的网卡 MAC，向局域网广播魔术包唤醒主机。
 mod wol;
+// Web 服务（反向代理）：按端口与 Host 把 HTTP 请求转发到后端，参考 lucky 的反向代理。
+mod webservice;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -118,6 +120,12 @@ async fn main() -> Result<()> {
         wol::WolManager::load(ConfigStore::new(&config.config_dir))
             .with_context(|| format!("加载网络唤醒配置失败: {}", config.config_dir.display()))?,
     );
+    // Web 服务：加载 webservice.toml，并按配置启动已启用规则的监听。单条失败只体现在该规则状态中。
+    let webservice = Arc::new(
+        webservice::WebServiceManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载 Web 服务配置失败: {}", config.config_dir.display()))?,
+    );
+    webservice.start_enabled();
     // 系统监控：启动后台采样循环，每 2 秒采集一次。
     let sysmon = Arc::new(sysmon::SysMonitor::new());
     sysmon::SysMonitor::spawn(sysmon.clone());
@@ -131,6 +139,7 @@ async fn main() -> Result<()> {
         ssl,
         ipaccess,
         wol,
+        webservice,
     };
 
     let app = app::build_router(&config.web_dir, state);

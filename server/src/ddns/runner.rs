@@ -98,7 +98,11 @@ pub async fn run_once(spec: &TaskSpec, previous: &TaskStatus, force_due: bool, o
     };
 
     let provider = build_provider(spec);
+    // 本轮调用过服务商的域名（含检查结果为"已一致"的），用于刷新强制同步计时。
     let mut attempted: Vec<(String, super::model::RecordType, u32)> = Vec::new();
+    // 本轮真正写入或写入失败的域名，用于触发 Webhook。仅检查到一致时不计入，
+    // 否则强制同步周期到了但 IP 未变，也会发出一次没有实际变化的 Webhook。
+    let mut written: Vec<(String, super::model::RecordType, u32)> = Vec::new();
     for item in &planned {
         match &item.action {
             Action::Keep => {
@@ -120,7 +124,12 @@ pub async fn run_once(spec: &TaskSpec, previous: &TaskStatus, force_due: bool, o
                 if status.state == RecordState::Failed {
                     errors.push(format!("{}: {}", item.fqdn, status.message));
                 }
-                changed.push(status.clone());
+                // 服务商检查后发现远端已与目标值一致：这只是一次检查，不算推送，
+                // 不计入变更（因此不写日志），也不触发 Webhook。
+                if status.state != RecordState::Unchanged {
+                    written.push((item.fqdn.clone(), item.record_type, item.ttl));
+                    changed.push(status.clone());
+                }
                 next.put_record(status);
             }
         }
@@ -136,8 +145,8 @@ pub async fn run_once(spec: &TaskSpec, previous: &TaskStatus, force_due: bool, o
     if !options.webhook_global || !spec.webhook.enabled {
         next.webhook_state = WebhookState::None;
         next.webhook_message = String::new();
-    } else if !attempted.is_empty() {
-        let (state, message) = run_webhook(spec, &variables, &attempted, now).await;
+    } else if !written.is_empty() {
+        let (state, message) = run_webhook(spec, &variables, &written, now).await;
         next.webhook_state = state;
         next.webhook_message = message;
     }

@@ -63,6 +63,8 @@ const dict: Record<string, string> = {
   'WebStudio 管理后台': 'WebStudio Admin',
   '请输入用户名': 'Please enter a username',
   '请输入密码': 'Please enter a password',
+  '显示密码': 'Show password',
+  '隐藏密码': 'Hide password',
   '记住账号': 'Remember username',
   '登录': 'Sign in',
   '登录成功': 'Signed in',
