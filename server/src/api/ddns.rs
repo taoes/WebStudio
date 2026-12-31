@@ -15,7 +15,7 @@ use crate::ddns::model::{DomainTarget, IpSetting, TaskSpec};
 use crate::ddns::runner::probe_ip;
 use crate::ddns::{DdnsError, DdnsManager, DdnsSettings, SyncLog, TaskView};
 use crate::netutil::IpFamily;
-use crate::netutil::ip::{nic_candidates, prefix_patterns};
+use crate::netutil::ip::{nic_candidates, nic_names, prefix_patterns};
 
 /// 任务开关请求体。
 #[derive(Debug, Deserialize)]
@@ -127,6 +127,15 @@ pub struct NicAddressResponse {
     pub list: Vec<IpAddr>,
     /// 按网段前缀生成的正则选项（IPv4 前三段、IPv6 前四段），界面下拉框据此提供“正则”选项。
     pub prefixes: Vec<String>,
+}
+
+/// 本机网卡名列表响应。
+#[derive(Debug, Serialize)]
+pub struct NicNamesResponse {
+    /// 业务返回码，固定为 0。
+    pub ret: i32,
+    /// 本机网卡名，已去重并按名称排序。界面下拉框据此生成网卡选项。
+    pub list: Vec<String>,
 }
 
 /// 无数据的成功响应。
@@ -256,6 +265,13 @@ pub async fn list_nic_addresses(
     };
     let prefixes = prefix_patterns(&list);
     Ok(Json(NicAddressResponse { ret: RET_OK, list, prefixes }))
+}
+
+/// 列出本机网卡名，供界面下拉框选择网卡，无需手动输入。
+pub async fn list_nic_names(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<NicNamesResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let list = nic_names().map_err(|err| ApiError::new(axum::http::StatusCode::BAD_REQUEST, err.to_string()))?;
+    Ok(Json(NicNamesResponse { ret: RET_OK, list }))
 }
 
 /// 任务的同步日志，最新的在前。

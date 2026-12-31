@@ -362,6 +362,12 @@ export async function testIp(ipv6: boolean, setting: IpSetting): Promise<string>
   return res.ip;
 }
 
+/** 列出本机网卡名（已去重、按名称排序），供网卡名称下拉框选择。 */
+export async function listNicNames(): Promise<string[]> {
+  const res = await get<{ list: string[] }>('/api/ddns/nic-names');
+  return res.list;
+}
+
 /** 网卡可选项：addresses 按序号顺序（第 1 个为下标 0），prefixes 为按网段前缀生成的正则。 */
 export interface NicAddressOptions {
   /** 网卡上可用于公网的地址，顺序即序号顺序。 */

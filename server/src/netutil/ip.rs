@@ -91,6 +91,26 @@ pub fn nic_candidates(family: IpFamily, name: &str) -> Result<Vec<IpAddr>, NetEr
     Ok(filter_candidates(family, &ips))
 }
 
+/// 列出本机所有网卡名（去重、按名称排序），供界面下拉框选择网卡，避免手动输入。
+///
+/// 不过滤回环与无地址的网卡：界面要让用户看到本机全部网卡，由用户自行决定选哪一个。
+pub fn nic_names() -> Result<Vec<String>, NetError> {
+    let interfaces = if_addrs::get_if_addrs().map_err(|err| NetError::Interface(err.to_string()))?;
+    Ok(sorted_unique_names(interfaces.iter().map(|iface| iface.name.as_str())))
+}
+
+/// 网卡名去重并排序，去掉首尾空白，跳过空名称。
+fn sorted_unique_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut list: Vec<String> = names
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    list.sort();
+    list.dedup();
+    list
+}
+
 /// 从原始地址中筛出协议族匹配且可用的地址，保持原有顺序。
 ///
 /// 序号只计算筛选后的地址：链路本地、唯一本地、回环等地址不会占用序号，
@@ -397,6 +417,17 @@ mod tests {
         let list = [ip("2408:820c:5b2e:aa50::65f"), ip("2409::1")];
         let patterns = prefix_patterns(&list);
         assert_eq!(pick_candidate(&list, &patterns[1]), Ok(ip("2409::1")));
+    }
+
+    #[test]
+    fn 网卡名_去重排序并跳过空白() {
+        let raw = ["eth1", "lo", "eth1", "", "  ", " eth0 "];
+        assert_eq!(sorted_unique_names(raw.into_iter()), vec!["eth0", "eth1", "lo"]);
+    }
+
+    #[test]
+    fn 网卡名_空输入得到空列表() {
+        assert!(sorted_unique_names(std::iter::empty()).is_empty());
     }
 
     #[test]

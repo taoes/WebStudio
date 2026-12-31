@@ -20,6 +20,7 @@ import {
   defaultTaskSpec,
   getSettings,
   IpMode,
+  listNicNames,
   IpSetting,
   ProviderKind,
   RecordSpec,
@@ -521,6 +522,37 @@ function IpSection({ title, ipv6, setting, testing, onChange, onTest }: IIpSecti
   const [addresses, setAddresses] = useState<string[]>([]);
   const [prefixes, setPrefixes] = useState<string[]>([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [nicNames, setNicNames] = useState<string[]>([]);
+  const [loadingNics, setLoadingNics] = useState(false);
+
+  // 只在网卡模式下读取本机网卡名作为下拉选项；cancelled 防止卸载后的回写。
+  useEffect(() => {
+    if (!nicMode) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingNics(true);
+    listNicNames()
+      .then((list) => {
+        if (!cancelled) {
+          setNicNames(list);
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setNicNames([]);
+          MessagePlugin.error(err.message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingNics(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nicMode]);
 
   // 网卡名或模式变化时重新读取可选项；cancelled 防止旧请求的结果覆盖新请求。
   useEffect(() => {
@@ -577,6 +609,12 @@ function IpSection({ title, ipv6, setting, testing, onChange, onTest }: IIpSecti
     );
   }
 
+  // 网卡下拉选项：本机网卡名；已保存的网卡名若本机没有，仍保留为一个选项，避免打开表单时被清空。
+  const nicOptions: { label: string; value: string }[] = nicNames.map((name) => ({ label: name, value: name }));
+  if (nic !== '' && !loadingNics && !nicNames.includes(nic)) {
+    nicOptions.push({ label: t('{nic}（本机未找到）', { nic }), value: nic });
+  }
+
   return (
     <Section title={title}>
       <Field label={t('获取公网 IP 方式')}>
@@ -586,8 +624,15 @@ function IpSection({ title, ipv6, setting, testing, onChange, onTest }: IIpSecti
         </Radio.Group>
       </Field>
       {setting.mode === 'nic' ? (
-        <Field label={t('网卡名称')} hint={t('例如 eth0、en0')}>
-          <Input value={setting.nic} onChange={(value) => onChange({ nic: String(value) })} placeholder='eth0' />
+        <Field label={t('网卡名称')} hint={t('从本机网卡中选择，可输入关键字筛选')}>
+          <Select
+            value={nic}
+            options={nicOptions}
+            filterable
+            loading={loadingNics}
+            placeholder={t('请选择网卡')}
+            onChange={(value) => onChange({ nic: String(value) })}
+          />
         </Field>
       ) : (
         <Field label={t('查询接口')} hint={t('每行一个，按顺序尝试；留空使用内置接口')}>
