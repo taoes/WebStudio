@@ -2,6 +2,7 @@
   "name": "webstudio-web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "WebStudio 管理后台（基于 TDesign React starter，菜单与 lucky 管理后台保持一致）",
   "scripts": {
     "dev": "vite --open --mode development",

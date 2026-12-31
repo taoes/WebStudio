@@ -189,7 +189,7 @@ const luckyRoutes: IRouter[] = [
   },
   {
     path: '/about',
-    Component: placeholder('关于', '#about'),
+    Component: lazy(() => import('pages/About')),
     meta: { title: '关于', Icon: HelpCircleIcon },
   },
 ];

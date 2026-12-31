@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import { Button, Card, Empty, MessagePlugin, Popconfirm, Space, Tag } from 'tdesign-react';
-import { DeleteIcon, EditIcon, RefreshIcon } from 'tdesign-icons-react';
+import { DeleteIcon, EditIcon, PoweroffIcon, RefreshIcon } from 'tdesign-icons-react';
 import { deleteWolDevice, listWolDevices, wakeWolDevice, WolDevice } from 'services/wol';
 import { useI18n } from 'i18n';
 import DeviceForm from './DeviceForm';
@@ -135,6 +135,7 @@ export default memo(() => {
               <Space size={8}>
                 <Button
                   theme='success'
+                  icon={<PoweroffIcon />}
                   loading={wakingId === device.id}
                   disabled={wakingId !== undefined && wakingId !== device.id}
                   onClick={() => handleWake(device)}

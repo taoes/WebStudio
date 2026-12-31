@@ -1,3 +1,4 @@
+import about from './about';
 import common from './common';
 import ddns from './ddns';
 import fileservice from './fileservice';
@@ -12,6 +13,7 @@ import wol from './wol';
  * 同一中文在多个文件中出现时，后合并的覆盖先合并的（内容应保持一致）。
  */
 const en: Record<string, string> = {
+  ...about,
   ...common,
   ...ddns,
   ...fileservice,

@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Popup, Badge, Dropdown, Select, Space } from 'tdesign-react';
 import {
-  Icon,
+  ChevronDownIcon,
   LogoGithubIcon,
   MailIcon,
   HelpCircleIcon,
@@ -82,9 +82,9 @@ export default memo(() => {
       </Popup>
       <Dropdown trigger={'click'} onClick={clickHandler}>
         <Button variant='text' className={Style.dropdown}>
-          <Icon name='user-circle' className={Style.icon} />
+          <UserCircleIcon className={Style.icon} />
           <span className={Style.text}>{userInfo.username || t('未登录')}</span>
-          <Icon name='chevron-down' className={Style.icon} />
+          <ChevronDownIcon className={Style.icon} />
         </Button>
         <DropdownMenu>
           <DropdownItem value={1}>
