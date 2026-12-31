@@ -171,7 +171,11 @@ echo "即将启动："
 echo "  镜像      $IMAGE"
 echo "  容器名    $NAME"
 if [ "$NETWORK" = host ]; then
-  echo "  网络模式  host（宿主机网络）"
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "  网络模式  host（宿主机网络，macOS 下同时添加 -p ${BIND}:${PORT}:${PORT} 端口转发）"
+  else
+    echo "  网络模式  host（宿主机网络）"
+  fi
 else
   echo "  网络模式  bridge（端口映射 ${BIND}:${PORT} -> 容器 9409）"
 fi
@@ -183,9 +187,9 @@ else
 fi
 case "$(uname -s)" in
   Darwin|MINGW*|MSYS*|CYGWIN*)
-    if [ "$NETWORK" = host ]; then
+    if [ "$NETWORK" = host ] && [ "$(uname -s)" != Darwin ]; then
       echo
-      echo "提示：macOS / Windows 的 Docker Desktop 需要在 Settings → Resources → Network 中开启 Enable host networking，host 模式才能被局域网访问。" >&2
+      echo "提示：Windows 的 Docker Desktop 需要在 Settings → Resources → Network 中开启 Enable host networking，host 模式才能被局域网访问。" >&2
     fi
     ;;
 esac
@@ -218,35 +222,115 @@ if docker container inspect "$NAME" >/dev/null 2>&1; then
   fi
 fi
 
-args=(run -d --name "$NAME" --restart unless-stopped --init)
-if [ "$NETWORK" = host ]; then
-  # host 模式下端口由服务自己监听，通过环境变量告诉它监听哪个地址与端口。
-  args+=(--network host -e "WEBSTUDIO_ADDR=${BIND}:${PORT}")
-else
-  args+=(-p "${BIND}:${PORT}:9409")
-fi
-if [ -n "$DATA_DIR" ]; then
-  args+=(-v "$DATA_DIR:/data")
-else
-  args+=(-v webstudio-data:/data)
-fi
-args+=("$IMAGE")
+# 按当前 NETWORK、BIND、PORT、DATA_DIR 组装 docker run 参数（结果放入全局数组 args）。
+build_run_args() {
+  args=(run -d --name "$NAME" --restart unless-stopped --init)
+  if [ "$NETWORK" = host ]; then
+    # host 模式下端口由服务自己监听，通过环境变量告诉它监听哪个地址与端口。
+    args+=(--network host -e "WEBSTUDIO_ADDR=${BIND}:${PORT}")
+    # macOS 上 host 网络共享的是 Docker 虚拟机（kiri / Docker Desktop）的网络，
+    # 必须加 -p 才能把端口从 macOS 转发进虚拟机；原生 Linux 不允许同时使用，因此只在 macOS 上添加。
+    if [ "$(uname -s)" = Darwin ]; then
+      args+=(-p "${BIND}:${PORT}:${PORT}")
+    fi
+  else
+    args+=(-p "${BIND}:${PORT}:9409")
+  fi
+  if [ -n "$DATA_DIR" ]; then
+    args+=(-v "${DATA_DIR}:/data")
+  else
+    args+=(-v webstudio-data:/data)
+  fi
+  args+=("$IMAGE")
+}
 
 if [ "$DRY_RUN" -eq 1 ]; then
+  build_run_args
   printf '（dry-run）docker'
   printf ' %q' "${args[@]}"
   echo
   exit 0
 fi
 
-docker "${args[@]}" >/dev/null
-sleep 2
-STATUS="$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo unknown)"
+# 启动容器。
+start_container() {
+  build_run_args
+  docker "${args[@]}" >/dev/null
+}
+
+# 等待服务就绪：通过 127.0.0.1 访问健康检查接口，最多等待约 20 秒。
+wait_ready() {
+  local i
+  for i in $(seq 1 20); do
+    if curl -fsS -m 2 -o /dev/null "http://127.0.0.1:${PORT}/api/health" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# 服务不可达时输出原因。容器没有运行时打印日志；host 模式在 macOS / Windows 上通常是 Docker Desktop 未开启 host 网络。
+explain_unreachable() {
+  local status
+  status="$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo unknown)"
+  if [ "$status" != "running" ]; then
+    echo "容器状态为 ${status}，启动失败。最近的日志：" >&2
+    docker logs --tail 20 "$NAME" >&2 2>&1 || true
+    return
+  fi
+  if [ "$NETWORK" = host ]; then
+    case "$(uname -s)" in
+      Darwin|MINGW*|MSYS*|CYGWIN*)
+        echo "原因：macOS 上 host 模式的端口没有转发到宿主机。请确认 -p 映射已添加（docker port ${NAME}），或改用 bridge 模式。" >&2
+        ;;
+      *)
+        echo "原因可能是防火墙阻止了端口 ${PORT}，或端口已被其他程序占用。可执行：ss -ltnp | grep :${PORT}" >&2
+        ;;
+    esac
+  fi
+}
+
 echo
-echo "容器 $NAME 状态：$STATUS"
-echo "访问地址：http://127.0.0.1:${PORT}（局域网请使用本机 IP）"
-echo "查看日志：docker logs -f $NAME"
-if [ "$STATUS" != "running" ]; then
-  echo "容器未正常运行，请执行 docker logs $NAME 查看原因" >&2
-  exit 1
+echo "正在启动容器 ${NAME}（${NETWORK} 模式）..."
+start_container
+
+if ! command -v curl >/dev/null 2>&1; then
+  echo "未找到 curl，跳过可达性检查。访问地址：http://127.0.0.1:${PORT}"
+  echo "查看日志：docker logs -f ${NAME}"
+  exit 0
 fi
+
+if wait_ready; then
+  echo "服务已就绪，访问地址：http://127.0.0.1:${PORT}（局域网请使用本机 IP:${PORT}）"
+  echo "查看日志：docker logs -f ${NAME}"
+  exit 0
+fi
+
+explain_unreachable
+
+# macOS / Windows 上 host 模式不可用时，交互式询问是否改用 bridge 重新启动。
+case "$(uname -s)" in
+  Darwin|MINGW*|MSYS*|CYGWIN*)
+    if [ "$NETWORK" = host ] && [ "$INTERACTIVE" -eq 1 ]; then
+      echo
+      read -r -p "是否改用 bridge 模式（端口映射 ${BIND}:${PORT}）重新启动？[Y/n]: " answer
+      case "${answer:-Y}" in
+        y|Y|yes|YES)
+          NETWORK=bridge
+          docker rm -f "$NAME" >/dev/null
+          start_container
+          if wait_ready; then
+            echo "服务已就绪，访问地址：http://127.0.0.1:${PORT}"
+            echo "查看日志：docker logs -f ${NAME}"
+            exit 0
+          fi
+          explain_unreachable
+          ;;
+      esac
+    fi
+    ;;
+esac
+
+echo "服务未能就绪。查看日志：docker logs -f ${NAME}" >&2
+exit 1

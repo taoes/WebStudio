@@ -76,7 +76,7 @@ build/docker-run.sh --yes --network host --data-dir ~/webstudio-data
 注意事项：
 
 - 容器内的「本机终端」与系统监控是容器本身，不是宿主机。
-- 推荐 host 网络模式。Linux 上 host 模式即宿主机网络；macOS / Windows 的 Docker Desktop 需要在 Settings → Resources → Network 中开启 Enable host networking，否则局域网无法访问。compose 文件默认仍使用端口映射，需要 host 模式时改为 `network_mode: host`。
+- 推荐 host 网络模式。Linux 上 host 模式即宿主机网络。macOS 上（kiri 或 Docker Desktop）host 网络共享的是 Docker 虚拟机网络，因此 `docker-run.sh` 会在 host 模式下同时添加 `-p 地址:端口:端口`，把端口从 macOS 转发进去；这是 kiri 的要求。compose 文件默认仍使用端口映射，需要 host 模式时改为 `network_mode: host`（macOS 上还需同时添加 `ports`）。
 - 使用宿主机目录时，容器以 uid 10001 运行，Linux 上需要目录属主为 10001（脚本会检查并询问）。
 - 首次启动会创建默认账号 `admin / admin`，请尽快修改密码。
 
