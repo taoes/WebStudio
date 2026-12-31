@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useState } from 'react';
-import { Button, Dialog, MessagePlugin, Space, Table, Tag, Tooltip } from 'tdesign-react';
+import { Button, Dialog, MessagePlugin, Space, Tag, Tooltip } from 'tdesign-react';
+import CompactTable from 'components/CompactTable';
 import { getTaskLogs, SyncLog, SyncLogRecord } from 'services/ddns';
 import { useI18n } from 'i18n';
 import { formatUnix, getLogTriggerText, getRecordStateText, getWebhookStateText } from '../format';
@@ -108,7 +109,7 @@ export default memo(({ taskId, taskName, onClose }: ILogDialogProps) => {
         {logs.length === 0 ? (
           <div className={Style.hintBlock}>{t('暂无日志。定时检测只在域名有更新或出错时记录，手动执行总会记录。')}</div>
         ) : (
-          <Table
+          <CompactTable
             rowKey="key"
             size="small"
             maxHeight="70vh"

@@ -203,6 +203,10 @@ impl WebServiceManager {
         for entry in inner.entries.iter_mut() {
             apply(entry);
         }
+        let total = inner.entries.len();
+        let configured = inner.entries.iter().filter(|entry| entry.record.spec.enabled).count();
+        let running = inner.entries.iter().filter(|entry| entry.running.is_some()).count();
+        tracing::info!(rules = total, enabled = configured, running, "Web 服务配置已加载");
     }
 
     /// 全部规则的视图，顺序与界面一致。
@@ -385,6 +389,7 @@ fn apply(entry: &mut Entry) {
         .and_then(|ctx| runtime::start(Arc::new(ctx)));
     match started {
         Ok(running) => {
+            tracing::info!(rule = %entry.record.id, name = %entry.record.spec.name, "Web 服务规则已启动");
             entry.running = Some(running);
             entry.status = RuleStatus::Running;
         }

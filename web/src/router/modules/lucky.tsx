@@ -8,6 +8,7 @@ import {
   LockOnIcon,
   ServiceIcon,
   SettingIcon,
+  TerminalIcon,
   ViewModuleIcon,
   WebIcon,
 } from 'tdesign-icons-react';
@@ -148,6 +149,22 @@ const luckyRoutes: IRouter[] = [
         path: 'settings',
         Component: placeholder('网络唤醒设置', '#wolset'),
         meta: { title: '网络唤醒设置' },
+      },
+    ],
+  },
+  {
+    path: '/webterminal',
+    meta: { title: 'Web 终端', Icon: TerminalIcon },
+    children: [
+      {
+        path: 'connections',
+        Component: lazy(() => import('pages/WebTerminal/Connections')),
+        meta: { title: '连接列表' },
+      },
+      {
+        path: 'sessions',
+        Component: lazy(() => import('pages/WebTerminal/Sessions')),
+        meta: { title: '会话列表' },
       },
     ],
   },

@@ -51,40 +51,12 @@
   align-items: flex-start;
 }
 
-/* 展开详情（页签）：子规则的启停、分组、域名与后端地址。 */
-.tabsWrap {
-  padding: 4px 4px 8px;
-}
-
-.subDetail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-size: 12px;
-}
-
-.metaRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sectionTitle {
-  color: var(--td-text-color-secondary);
-}
-
-.addrList {
+/* 展开详情：紧凑子表格中的地址列表，每个地址一行。 */
+.addrStack {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 2px;
 }
 
 /* 流量单元格：上行、下行各占一行，数字等宽对齐。 */
@@ -233,27 +205,11 @@
 }
 
 /* 带标题的分组区块（与 DDNS 任务表单一致）：边框、标题行与标题右侧的操作按钮。 */
-.section {
-  margin: 8px 0 16px;
-  padding: 16px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-medium);
-}
-
 .sectionHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 14px;
-}
-
-.sectionTitle {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .rateBox {

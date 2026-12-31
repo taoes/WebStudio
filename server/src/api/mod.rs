@@ -11,6 +11,7 @@ pub mod overview;
 pub mod portforward;
 pub mod ssl;
 pub mod webservice;
+pub mod webterminal;
 pub mod wol;
 
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use crate::portforward::{PortForwardError, PortForwardManager};
 use crate::ssl::{SslError, SslManager};
 use crate::sysmon::SysMonitor;
 use crate::webservice::{WebServiceError, WebServiceManager};
+use crate::webterminal::{WebTerminalError, WebTerminalManager};
 use crate::wol::{WolError, WolManager};
 
 /// 成功时的业务返回码。
@@ -57,6 +59,8 @@ pub struct AppState {
     pub wol: Arc<WolManager>,
     /// Web 服务（反向代理）管理器，内部通过互斥锁保护规则列表，监听与转发在各自任务中运行。
     pub webservice: Arc<WebServiceManager>,
+    /// Web 终端管理器，内部通过互斥锁保护连接列表与会话登记，终端数据在各自的后台任务中传输。
+    pub webterminal: Arc<WebTerminalManager>,
 }
 
 /// 接口统一的错误响应：HTTP 状态码加 JSON `{ret, msg}`。
@@ -170,6 +174,21 @@ impl From<WebServiceError> for ApiError {
             }
             other => {
                 tracing::error!(error = %other, "Web 服务内部错误");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<WebTerminalError> for ApiError {
+    /// 把 Web 终端错误映射为 HTTP 状态码：参数不合法为 400，连接或会话不存在为 404，其余为 500。
+    fn from(err: WebTerminalError) -> Self {
+        match err {
+            WebTerminalError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
+            WebTerminalError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("连接不存在: {id}")),
+            WebTerminalError::SessionNotFound(_) => Self::new(StatusCode::NOT_FOUND, "会话已结束或不存在"),
+            other => {
+                tracing::error!(error = %other, "Web 终端内部错误");
                 Self::internal()
             }
         }

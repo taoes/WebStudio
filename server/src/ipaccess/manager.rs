@@ -66,6 +66,13 @@ impl IpAccessManager {
         let (blacklist, black_warnings) = store::load_rules(&store, ListKind::Blacklist)?;
         let policy = build_policy(mode, &whitelist, &blacklist)?;
         let warnings = [mode_warnings, white_warnings, black_warnings].concat();
+        warnings.iter().for_each(|warning| tracing::warn!(%warning, "IP 访问配置存在问题"));
+        tracing::info!(
+            mode = ?mode,
+            whitelist = whitelist.len(),
+            blacklist = blacklist.len(),
+            "IP 访问配置已加载"
+        );
         Ok(Self {
             store,
             state: Mutex::new(State {

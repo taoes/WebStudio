@@ -199,11 +199,15 @@ impl DdnsManager {
     pub fn start_enabled(&self) {
         let mut inner = self.lock();
         let shared = Arc::clone(&self.inner);
+        let mut started = 0usize;
         for entry in inner.entries.iter_mut() {
             if entry.record.spec.enabled && entry.config_error.is_none() {
+                tracing::info!(task = %entry.record.spec.name, "动态域名任务已启动");
                 start_loop(&shared, entry);
+                started += 1;
             }
         }
+        tracing::info!(tasks = inner.entries.len(), started, "动态域名配置已加载");
     }
 
     /// 读取全局设置。

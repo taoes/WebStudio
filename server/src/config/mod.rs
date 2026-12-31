@@ -38,6 +38,9 @@ pub enum ConfigModule {
     Wol,
     /// Web 服务（反向代理）规则列表，文件为 `webservice.toml`。
     WebService,
+    /// Web 终端连接列表（主机、认证信息与本机 shell 设置），文件为 `webterminal.toml`。
+    /// 其中含 SSH 密码与私钥，写入后权限被收紧为 0600，见 `webterminal::store`。
+    WebTerminal,
 }
 
 impl ConfigModule {
@@ -53,6 +56,7 @@ impl ConfigModule {
             Self::IpAccess => "ipaccess.toml",
             Self::Wol => "wol.toml",
             Self::WebService => "webservice.toml",
+            Self::WebTerminal => "webterminal.toml",
         }
     }
 }

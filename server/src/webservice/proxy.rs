@@ -86,6 +86,8 @@ pub async fn forward(ctx: &RuleContext, peer_ip: IpAddr, req: Request) -> Respon
         &ctx.clients.verify
     };
     let headers = outbound_headers(req.headers(), sub, &backend, peer_ip);
+    // 请求行与请求头同样占用上行流量；不带请求体的 GET 请求只靠这里计数，否则上行会一直为 0。
+    ctx.stats.add_upload(head_bytes(&format!("{method} {path} HTTP/1.1"), req.headers()));
     let upload = ctx.stats.clone();
     let body = req.into_body().into_data_stream().map(move |chunk| {
         if let Ok(bytes) = &chunk {
@@ -111,6 +113,7 @@ pub async fn forward(ctx: &RuleContext, peer_ip: IpAddr, req: Request) -> Respon
     let status = upstream.status();
     let response_headers = inbound_headers(upstream.headers(), sub, &backend, &host);
     let download = ctx.stats.clone();
+    download.add_download(head_bytes(&format!("HTTP/1.1 {status}"), &response_headers));
     // 响应体流结束（或客户端断开）时 active 守卫才被丢弃。
     let stream = upstream.bytes_stream().map(move |chunk| {
         let _keep_active = &active;
@@ -274,6 +277,18 @@ fn target_url(backend: &Url, path_and_query: &str) -> Url {
 }
 
 /// 构造发往后端的请求头：去掉逐跳头与原 Host，按设置决定 Host，并补充 `X-Forwarded-*`。
+/// 估算一条 HTTP 报文头部的字节数：起始行（请求行或状态行）加上每个头的“名称: 值\r\n”，再加结尾的空行。
+///
+/// 这是按 HTTP/1.1 文本格式的近似值，用于流量统计，不影响转发内容。
+fn head_bytes(start_line: &str, headers: &HeaderMap) -> u64 {
+    // 起始行 CRLF + 每个头 (名称 + ": " + 值 + CRLF) + 结尾 CRLF
+    let header_len: usize = headers
+        .iter()
+        .map(|(name, value)| name.as_str().len() + 2 + value.len() + 2)
+        .sum();
+    (start_line.len() + 2 + header_len + 2) as u64
+}
+
 fn outbound_headers(source: &HeaderMap, sub: &SubRuleSpec, backend: &Url, peer_ip: IpAddr) -> HeaderMap {
     let mut headers = strip_hop_by_hop(source);
     let original_host = source.get(HOST).cloned();
@@ -355,5 +370,23 @@ fn strip_hop_by_hop(source: &HeaderMap) -> HeaderMap {
 fn set_header(headers: &mut HeaderMap, name: &str, value: &str) {
     if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) {
         headers.insert(name, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 报文头部字节数包含起始行与每个头() {
+        // 起始行 "GET / HTTP/1.1"（14 字节）+ CRLF；头 "host: a" 占 4+2+1+2 = 9 字节；结尾空行 CRLF。
+        let mut headers = HeaderMap::new();
+        set_header(&mut headers, "host", "a");
+        assert_eq!(head_bytes("GET / HTTP/1.1", &headers), 14 + 2 + 9 + 2);
+    }
+
+    #[test]
+    fn 无请求头时只计起始行与空行() {
+        assert_eq!(head_bytes("GET / HTTP/1.1", &HeaderMap::new()), 14 + 2 + 2);
     }
 }

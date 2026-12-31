@@ -8,6 +8,7 @@ import portforward from './portforward';
 import security from './security';
 import settings from './settings';
 import webservice from './webservice';
+import webterminal from './webterminal';
 import wol from './wol';
 
 /**
@@ -25,6 +26,7 @@ const en: Record<string, string> = {
   ...security,
   ...settings,
   ...webservice,
+  ...webterminal,
   ...wol,
 };
 

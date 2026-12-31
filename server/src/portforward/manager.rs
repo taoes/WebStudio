@@ -194,6 +194,15 @@ impl PortForwardManager {
         for index in 0..inner.entries.len() {
             self.apply(&mut inner, index);
         }
+        // 启动汇总：全局开关关闭时规则一律不监听，日志需要说明原因，避免看起来像"规则丢失"。
+        let total = inner.entries.len();
+        let configured = inner.entries.iter().filter(|entry| entry.record.spec.enabled).count();
+        let running = inner.entries.iter().filter(|entry| entry.running.is_some()).count();
+        if self.limits.settings().enabled {
+            tracing::info!(rules = total, enabled = configured, running, "端口转发配置已加载");
+        } else {
+            tracing::info!(rules = total, enabled = configured, "端口转发全局开关未开启，所有规则保持停止");
+        }
     }
 
     /// 返回当前全局设置的快照。
@@ -375,6 +384,12 @@ impl PortForwardManager {
         let entry = &mut inner.entries[index];
         match start_listeners(&entry.record, &entry.stats, &self.limits, &settings, used, was_running) {
             Ok(running) => {
+                tracing::info!(
+                    rule = %entry.record.id,
+                    name = %entry.record.spec.name,
+                    listeners = running.listeners,
+                    "端口转发规则已启动"
+                );
                 entry.running = Some(running);
                 entry.error = None;
                 Ok(())

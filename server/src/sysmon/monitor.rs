@@ -140,6 +140,7 @@ impl SysMonitor {
 
     /// 启动后台采样循环，返回任务句柄。采样按 [`SAMPLE_INTERVAL`] 周期执行，首次在一个间隔之后。
     pub fn spawn(monitor: Arc<Self>) -> JoinHandle<()> {
+        tracing::info!(interval = ?SAMPLE_INTERVAL, "系统监控采样已启动");
         tokio::spawn(async move {
             let start = tokio::time::Instant::now() + SAMPLE_INTERVAL;
             let mut ticker = tokio::time::interval_at(start, SAMPLE_INTERVAL);

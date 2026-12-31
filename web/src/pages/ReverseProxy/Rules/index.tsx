@@ -7,7 +7,7 @@ import { formatBytes } from 'pages/PortForward/format';
 import GroupDialog from './GroupDialog';
 import LogDialog from './LogDialog';
 import OrderDialog from './OrderDialog';
-import RouteTabs from './RouteTabs';
+import RouteDetail from './RouteDetail';
 import RuleForm from './RuleForm';
 import Style from './rules.module.less';
 
@@ -155,7 +155,7 @@ export default memo(() => {
           loading={loading}
           data={rules}
           empty={t('暂无规则，点击「添加 Web 服务规则」开始配置')}
-          expandedRow={(params) => <RouteTabs rule={params.row} />}
+          expandedRow={(params) => <RouteDetail rule={params.row} />}
           columns={[
             {
               colKey: 'name',

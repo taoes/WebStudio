@@ -15,6 +15,8 @@ mod ipaccess;
 mod wol;
 // Web 服务（反向代理）：按端口与 Host 把 HTTP 请求转发到后端，参考 lucky 的反向代理。
 mod webservice;
+// Web 终端：在浏览器里打开本机 shell、SSH 或 Telnet 终端，参考 lucky 的 Web 终端。
+mod webterminal;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
 #[allow(dead_code, unused_imports)]
@@ -57,6 +59,12 @@ async fn main() -> Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    tracing::info!(
+        config_dir = %config.config_dir.display(),
+        log_dir = %config.log_dir.display(),
+        cors_origins = ?config.cors_origins,
+        "运行目录已确定"
+    );
 
     // 前端产物缺失不致命：接口仍可用，但页面会 404，因此只给出警告。
     if !config.web_dir.join("index.html").is_file() {
@@ -84,6 +92,8 @@ async fn main() -> Result<()> {
             dir = %config.config_dir.display(),
             "首次启动：已创建默认账号 admin / admin，请尽快修改默认密码"
         );
+    } else {
+        tracing::info!(dir = %config.config_dir.display(), "授权配置已加载");
     }
     // 端口转发：加载 portforward.toml，并按配置启动已启用的规则。
     // 单条规则启动失败只体现在它自己的状态里，不阻止服务启动。
@@ -126,6 +136,11 @@ async fn main() -> Result<()> {
             .with_context(|| format!("加载 Web 服务配置失败: {}", config.config_dir.display()))?,
     );
     webservice.start_enabled();
+    // Web 终端：加载 webterminal.toml 中的连接列表。会话在有客户端连接时才创建。
+    let webterminal = Arc::new(
+        webterminal::WebTerminalManager::load(ConfigStore::new(&config.config_dir))
+            .with_context(|| format!("加载 Web 终端配置失败: {}", config.config_dir.display()))?,
+    );
     // 系统监控：启动后台采样循环，每 2 秒采集一次。
     let sysmon = Arc::new(sysmon::SysMonitor::new());
     sysmon::SysMonitor::spawn(sysmon.clone());
@@ -140,6 +155,7 @@ async fn main() -> Result<()> {
         ipaccess,
         wol,
         webservice,
+        webterminal,
     };
 
     let app = app::build_router(&config.web_dir, state, &config.cors_origins);
@@ -163,6 +179,7 @@ const STATS_FLUSH_INTERVAL: Duration = Duration::from_secs(10);
 
 /// 启动后台任务，按固定间隔把端口转发的累计流量写入磁盘。
 fn spawn_stats_flusher(manager: Arc<PortForwardManager>) {
+    tracing::info!(interval = ?STATS_FLUSH_INTERVAL, "端口转发统计定时写盘已启动");
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(STATS_FLUSH_INTERVAL);
         loop {

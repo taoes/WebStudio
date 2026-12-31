@@ -11,6 +11,8 @@ const dict: Record<string, string> = {
   '未匹配的域名会转发到以下后端，未设置时返回 404': 'Unmatched domains are forwarded to these backends; if none is set, a 404 is returned',
   '停用': 'Disabled',
   '未命名规则': 'Unnamed rule',
+  '未命名子规则': 'Unnamed sub-rule',
+  '默认': 'Default',
   '添加 Web 服务规则': 'Add Web Service Rule',
   '调整规则顺序': 'Reorder Rules',
   '运行日志': 'Runtime Logs',

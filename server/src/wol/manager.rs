@@ -25,6 +25,8 @@ impl WolManager {
     /// 从配置文件加载设备列表。
     pub fn load(store: ConfigStore) -> Result<Self, WolError> {
         let loaded = store::load(&store)?;
+        loaded.warnings.iter().for_each(|warning| tracing::warn!(%warning, "网络唤醒配置存在问题"));
+        tracing::info!(devices = loaded.devices.len(), "网络唤醒配置已加载");
         Ok(Self {
             store,
             devices: Mutex::new(loaded.devices),

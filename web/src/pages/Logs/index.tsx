@@ -1,5 +1,6 @@
 import { memo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Input, PrimaryTableCol, Radio, Select, Space, Table, Tag, TableRowData } from 'tdesign-react';
+import { Alert, Button, Card, Input, PrimaryTableCol, Radio, Select, Space, Tag, TableRowData } from 'tdesign-react';
+import CompactTable from 'components/CompactTable';
 import { AccessLog, listRuleLogs, listRules, RuleView } from 'services/portforward';
 import { getTaskLogs, listTasks, SyncLog } from 'services/ddns';
 import { t, useI18n } from 'i18n';
@@ -220,7 +221,7 @@ function LogTable<T extends TableRowData>({ rows, columns, searchText, height, e
         </span>
       </div>
       <div className={Style.mini}>
-      <Table
+      <CompactTable
         rowKey="key"
         size="small"
         // 用 maxHeight 而不是 height：固定高度会把少量行拉伸到整个表格高度，行高失真。

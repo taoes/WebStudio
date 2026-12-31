@@ -189,6 +189,7 @@ impl FileServiceManager {
         warnings.extend(ftp_warnings);
         warnings.extend(mount_warnings);
         warnings.extend(user_warnings);
+        warnings.iter().for_each(|warning| tracing::warn!(%warning, "文件服务配置存在问题"));
         Ok(Self {
             store,
             state: Mutex::new(State {
@@ -217,6 +218,12 @@ impl FileServiceManager {
             let state = self.lock();
             (state.webdav.enabled, state.ftp.enabled, state.dlna.enabled)
         };
+        tracing::info!(
+            webdav = webdav_enabled,
+            ftp = ftp_enabled,
+            dlna = dlna_enabled,
+            "文件服务配置已加载"
+        );
         if webdav_enabled {
             self.start_webdav().await;
         }

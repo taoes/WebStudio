@@ -65,6 +65,7 @@ impl SslManager {
     /// 从配置文件加载证书列表。上次退出时仍在申请中的记录会被标记为失败。
     pub fn load(store: ConfigStore) -> Result<Self, SslError> {
         let loaded = store::load(&store)?;
+        loaded.warnings.iter().for_each(|warning| tracing::warn!(%warning, "证书配置存在问题"));
         let mut certs = loaded.certs;
         let mut changed = false;
         for cert in certs.iter_mut().filter(|cert| cert.status == CertStatus::Issuing) {
@@ -75,6 +76,7 @@ impl SslManager {
         if changed {
             store::save(&store, &certs, &loaded.preserved)?;
         }
+        tracing::info!(certs = certs.len(), "证书配置已加载");
         Ok(Self {
             store,
             certs: Mutex::new(certs),
@@ -242,6 +244,7 @@ impl SslManager {
     /// 启动后台自动续期循环：每小时检查一次，剩余有效期不足 30 天且开启了自动续期的证书会被重新申请。
     /// 续期失败的证书保留旧证书内容并进入“失败”状态，不会被自动反复重试，避免触发 CA 的频率限制。
     pub fn spawn_renew_loop(self: Arc<Self>) {
+        tracing::info!(interval = ?RENEW_CHECK_INTERVAL, "证书自动续期检查已启动");
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(RENEW_CHECK_INTERVAL);
             loop {

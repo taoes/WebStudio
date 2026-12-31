@@ -48,7 +48,14 @@ export const LOG_RESULT_TEXT: Record<LogResult, string> = {
   get connect_failed() { return t('连接目标失败'); },
 };
 
-/** 把 Unix 秒格式化为本地时间字符串。 */
+/**
+ * 把 Unix 秒格式化为本地时间 `YYYY-MM-DD HH:mm:ss`（24 小时制）。
+ * 不使用 toLocaleString：它的结果随浏览器语言变化（如英文下为 12 小时制），日志列表需要固定格式。
+ */
 export function formatTime(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString();
+  const date = new Date(unixSeconds * 1000);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
+    date.getMinutes(),
+  )}:${pad(date.getSeconds())}`;
 }

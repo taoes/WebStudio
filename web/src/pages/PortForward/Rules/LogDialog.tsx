@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Dialog, MessagePlugin, Table } from 'tdesign-react';
+import { Dialog, MessagePlugin } from 'tdesign-react';
+import CompactTable from 'components/CompactTable';
 import { useI18n } from 'i18n';
 import { AccessLog, listRuleLogs } from 'services/portforward';
 import { formatBytes, formatTime, LOG_RESULT_TEXT } from '../format';
@@ -44,7 +45,7 @@ export default function LogDialog({ visible, ruleId, ruleName, onClose }: ILogDi
       onClose={onClose}
       destroyOnClose
     >
-      <Table
+      <CompactTable
         rowKey='time-client-index'
         size='small'
         loading={loading}

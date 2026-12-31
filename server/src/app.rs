@@ -98,6 +98,20 @@ pub fn build_router(web_dir: &Path, state: AppState, cors_origins: &[String]) ->
             "/api/ipaccess/{kind}/{id}",
             put(api::ipaccess::update_rule).delete(api::ipaccess::delete_rule),
         )
+        // Web 终端接口，均需登录；WebSocket 在首条消息中校验令牌。`/sessions/{id}` 与 `/connections/{id}` 为不同前缀，互不冲突。
+        .route(
+            "/api/webterminal/connections",
+            get(api::webterminal::list_connections).post(api::webterminal::create_connection),
+        )
+        .route(
+            "/api/webterminal/connections/{id}",
+            put(api::webterminal::update_connection).delete(api::webterminal::delete_connection),
+        )
+        .route("/api/webterminal/connections/check", post(api::webterminal::check_draft))
+        .route("/api/webterminal/connections/{id}/check", post(api::webterminal::check_saved))
+        .route("/api/webterminal/sessions", get(api::webterminal::list_sessions))
+        .route("/api/webterminal/sessions/{id}", delete(api::webterminal::close_session))
+        .route("/api/webterminal/ws", get(api::webterminal::ws))
         // 网络唤醒接口，均需登录。
         .route("/api/wol/devices", get(api::wol::list_devices).post(api::wol::create_device))
         .route(
@@ -219,6 +233,9 @@ mod tests {
             wol: Arc::new(crate::wol::WolManager::load(ConfigStore::new(&dir.0)).expect("加载网络唤醒配置")),
             webservice: Arc::new(
                 crate::webservice::WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载 Web 服务配置"),
+            ),
+            webterminal: Arc::new(
+                crate::webterminal::WebTerminalManager::load(ConfigStore::new(&dir.0)).expect("加载 Web 终端配置"),
             ),
         };
         let app = build_router(&dir.0, state, &[]);

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Dialog, MessagePlugin, Space, Table } from 'tdesign-react';
+import { Button, Dialog, MessagePlugin, Space } from 'tdesign-react';
+import CompactTable from 'components/CompactTable';
 import { useI18n } from 'i18n';
 import { AccessLog, listAllLogs, listRuleLogs } from 'services/webservice';
 import { formatTime } from 'pages/PortForward/format';
@@ -63,7 +64,7 @@ export default function LogDialog({ visible, mode, ruleId, ruleName, onClose }: 
         </Button>
         <span className={Style.hint}>{t('访问日志保存在内存中，服务重启后清空')}</span>
       </Space>
-      <Table
+      <CompactTable
         rowKey='log-key'
         size='small'
         loading={loading}
