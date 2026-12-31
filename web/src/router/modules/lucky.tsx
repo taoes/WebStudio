@@ -9,6 +9,7 @@ import {
   ServiceIcon,
   SettingIcon,
   ViewModuleIcon,
+  WebIcon,
 } from 'tdesign-icons-react';
 import Placeholder from 'pages/Placeholder';
 import { IRouter } from '../index';
@@ -67,7 +68,7 @@ const luckyRoutes: IRouter[] = [
   },
   {
     path: '/reverseproxy',
-    meta: { title: '反向代理', Icon: ServiceIcon },
+    meta: { title: '反向代理', Icon: WebIcon },
     children: [
       {
         path: 'rules',

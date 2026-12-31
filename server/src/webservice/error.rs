@@ -16,6 +16,9 @@ pub enum WebServiceError {
     /// 规则不存在。
     #[error("规则不存在: {0}")]
     NotFound(String),
+    /// 开启规则时监听失败（如端口被占用），消息可直接展示给用户；此时规则保持关闭。
+    #[error("启动失败：{0}")]
+    StartFailed(String),
     /// 配置文件读写失败。
     #[error("Web 服务配置读写失败: {0}")]
     Store(String),
