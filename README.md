@@ -1,4 +1,4 @@
-**English** | [中文](README-ZN.md)
+🇺🇸 **English** | [🇨🇳 中文](README-ZN.md)
 
 # WebStudio
 
