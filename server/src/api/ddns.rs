@@ -15,7 +15,7 @@ use crate::ddns::model::{DomainTarget, IpSetting, TaskSpec};
 use crate::ddns::runner::probe_ip;
 use crate::ddns::{DdnsError, DdnsManager, DdnsSettings, SyncLog, TaskView};
 use crate::netutil::IpFamily;
-use crate::netutil::ip::nic_candidates;
+use crate::netutil::ip::{nic_candidates, prefix_patterns};
 
 /// 任务开关请求体。
 #[derive(Debug, Deserialize)]
@@ -125,6 +125,8 @@ pub struct NicAddressResponse {
     pub ret: i32,
     /// 可选地址，顺序即序号顺序：`list[0]` 对应序号 1。界面下拉框据此生成选项。
     pub list: Vec<IpAddr>,
+    /// 按网段前缀生成的正则选项（IPv4 前三段、IPv6 前四段），界面下拉框据此提供“正则”选项。
+    pub prefixes: Vec<String>,
 }
 
 /// 无数据的成功响应。
@@ -252,7 +254,8 @@ pub async fn list_nic_addresses(
     } else {
         nic_candidates(family, nic).map_err(|err| ApiError::new(axum::http::StatusCode::BAD_REQUEST, err.to_string()))?
     };
-    Ok(Json(NicAddressResponse { ret: RET_OK, list }))
+    let prefixes = prefix_patterns(&list);
+    Ok(Json(NicAddressResponse { ret: RET_OK, list, prefixes }))
 }
 
 /// 任务的同步日志，最新的在前。

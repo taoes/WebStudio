@@ -174,6 +174,7 @@ const dict: Record<string, string> = {
   '第 {n} 个：{ip}': 'No. {n}: {ip}',
   '第 {n} 个（当前网卡上没有该地址）': 'No. {n} (not found on this NIC)',
   '正则（旧配置）：{rule}': 'Regex (legacy): {rule}',
+  '按网段前缀匹配（正则）：{rule}': 'Match by subnet prefix (regex): {rule}',
   '正在读取网卡地址…': 'Loading NIC addresses…',
   '未找到该网卡的可用地址，请检查网卡名称': 'No usable address found on this NIC. Check the NIC name.',
   '序号只计可用地址（已排除回环、链路本地、唯一本地地址）': 'Numbers count usable addresses only (loopback, link-local and unique-local are excluded).',

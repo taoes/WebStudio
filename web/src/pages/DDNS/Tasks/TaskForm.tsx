@@ -293,7 +293,6 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
             title={t('IPv4 设置（{ipv4Addr} 已被引用，自动启用）')}
             ipv6={false}
             setting={spec.ipv4}
-            custom={custom}
             testing={testing === 'ipv4'}
             onChange={(changes) => patchIp('ipv4', changes)}
             onTest={() => handleTestIp(false)}
@@ -306,7 +305,6 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
             title={t('IPv6 设置（{ipv6Addr} 已被引用，自动启用）')}
             ipv6
             setting={spec.ipv6}
-            custom={custom}
             testing={testing === 'ipv6'}
             onChange={(changes) => patchIp('ipv6', changes)}
             onTest={() => handleTestIp(true)}
@@ -497,8 +495,6 @@ interface IIpSectionProps {
   ipv6: boolean;
   /** 当前协议族的 IP 设置。 */
   setting: IpSetting;
-  /** 是否定制模式（展示选择规则等高级项）。 */
-  custom: boolean;
   /** 是否正在探测。 */
   testing: boolean;
   /** 修改设置。 */
@@ -513,18 +509,20 @@ const isOrdinal = (rule: string): boolean => /^\d+$/.test(rule);
 /**
  * IPv4 / IPv6 的获取设置分组。
  *
- * 选择规则只在“通过网卡获取”时生效，因此只在该模式下展示。
- * 规则用下拉框选择：选项来自网卡上的真实可用地址，用户无需手动输入序号。
+ * 选择规则只在“通过网卡获取”时生效，因此只在该模式下展示，简单模式与定制模式都显示，
+ * 否则用户无法在界面上看到或修改规则。规则用下拉框选择：选项来自网卡上的真实可用地址
+ * 与按网段前缀生成的正则，用户无需手动输入序号或正则。
  */
-function IpSection({ title, ipv6, setting, custom, testing, onChange, onTest }: IIpSectionProps) {
+function IpSection({ title, ipv6, setting, testing, onChange, onTest }: IIpSectionProps) {
   const { t } = useI18n();
   const nicMode = setting.mode === 'nic';
   const nic = setting.nic.trim();
-  const showSelector = custom && nicMode;
+  const showSelector = nicMode;
   const [addresses, setAddresses] = useState<string[]>([]);
+  const [prefixes, setPrefixes] = useState<string[]>([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
 
-  // 网卡名或模式变化时重新读取可选地址；cancelled 防止旧请求的结果覆盖新请求。
+  // 网卡名或模式变化时重新读取可选项；cancelled 防止旧请求的结果覆盖新请求。
   useEffect(() => {
     if (!showSelector) {
       return;
@@ -532,14 +530,16 @@ function IpSection({ title, ipv6, setting, custom, testing, onChange, onTest }: 
     let cancelled = false;
     setLoadingAddresses(true);
     listNicAddresses(ipv6, nic)
-      .then((list) => {
+      .then((options) => {
         if (!cancelled) {
-          setAddresses(list);
+          setAddresses(options.addresses);
+          setPrefixes(options.prefixes);
         }
       })
       .catch((err: Error) => {
         if (!cancelled) {
           setAddresses([]);
+          setPrefixes([]);
           MessagePlugin.error(err.message);
         }
       })
@@ -553,13 +553,18 @@ function IpSection({ title, ipv6, setting, custom, testing, onChange, onTest }: 
     };
   }, [showSelector, ipv6, nic]);
 
-  // 下拉选项：默认项 + 网卡上每个可用地址（序号从 1 开始，与后端 pick_candidate 一致）。
+  // 下拉选项：默认项 + 按序号选择（从 1 开始，与后端 pick_candidate 一致）+ 按网段前缀的正则。
+  // 序号选项的值是纯数字，正则选项的值以 ^ 开头，两者不会冲突。
   const selected = setting.selector.trim();
   const options: { label: string; value: string }[] = [
     { label: t('第一个可用地址（默认）'), value: AUTO_VALUE },
     ...addresses.map((address, index) => ({
       label: t('第 {n} 个：{ip}', { n: index + 1, ip: address }),
       value: String(index + 1),
+    })),
+    ...prefixes.map((pattern) => ({
+      label: t('按网段前缀匹配（正则）：{rule}', { rule: pattern }),
+      value: pattern,
     })),
   ];
   // 旧配置兼容：已保存的序号若超出当前网卡地址数，或保存的是正则，仍保留为一个选项，

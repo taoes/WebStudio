@@ -362,11 +362,19 @@ export async function testIp(ipv6: boolean, setting: IpSetting): Promise<string>
   return res.ip;
 }
 
+/** 网卡可选项：addresses 按序号顺序（第 1 个为下标 0），prefixes 为按网段前缀生成的正则。 */
+export interface NicAddressOptions {
+  /** 网卡上可用于公网的地址，顺序即序号顺序。 */
+  addresses: string[];
+  /** 按网段前缀生成的正则（IPv4 前三段、IPv6 前四段），可直接作为选择规则保存。 */
+  prefixes: string[];
+}
+
 /**
- * 列出网卡上的可选地址，顺序即序号顺序（第 1 个为下标 0）。
- * 网卡名为空或网卡不存在时返回空数组，界面据此只保留“第一个可用地址”选项。
+ * 列出网卡上的可选地址与前缀正则。
+ * 网卡名为空或网卡不存在时两者都为空数组，界面据此只保留“第一个可用地址”选项。
  */
-export async function listNicAddresses(ipv6: boolean, nic: string): Promise<string[]> {
-  const res = await post<{ list: string[] }>('/api/ddns/nic-addresses', { ipv6, nic });
-  return res.list;
+export async function listNicAddresses(ipv6: boolean, nic: string): Promise<NicAddressOptions> {
+  const res = await post<{ list: string[]; prefixes: string[] }>('/api/ddns/nic-addresses', { ipv6, nic });
+  return { addresses: res.list, prefixes: res.prefixes };
 }

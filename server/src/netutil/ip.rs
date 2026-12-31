@@ -59,8 +59,23 @@ pub async fn fetch_ip(family: IpFamily, source: &IpSource, timeout: Duration) ->
 /// 从网卡中选出符合协议族与选择规则的地址。
 pub fn nic_address(family: IpFamily, name: &str, selector: &str) -> Result<IpAddr, NetError> {
     let candidates = nic_candidates(family, name)?;
-    pick_candidate(&candidates, selector)
-        .map_err(|_| NetError::NoLocalAddress { nic: name.to_string(), family })
+    pick_candidate(&candidates, selector).map_err(|_| selection_error(family, name, selector, candidates.len()))
+}
+
+/// 选择失败时给出具体原因，而不是笼统的“没有符合条件的地址”。
+///
+/// - 候选为空：网卡不存在或没有该协议族的可用地址，返回 [`NetError::NoLocalAddress`]；
+/// - 规则是数字：序号超出 `count`，返回 [`NetError::SelectorOutOfRange`]，文本中写明实际数量；
+/// - 其他情况：正则没有命中任何地址，返回 [`NetError::RuleNoMatch`]。
+pub fn selection_error(family: IpFamily, name: &str, selector: &str, count: usize) -> NetError {
+    let selector = selector.trim();
+    if count == 0 {
+        return NetError::NoLocalAddress { nic: name.to_string(), family };
+    }
+    match selector.parse::<usize>() {
+        Ok(index) => NetError::SelectorOutOfRange { nic: name.to_string(), family, index, count },
+        Err(_) => NetError::RuleNoMatch { nic: name.to_string(), family, rule: selector.to_string(), count },
+    }
 }
 
 /// 列出网卡上可用于公网 DDNS 的候选地址，顺序与序号一一对应（第 1 个为下标 0）。
@@ -107,11 +122,45 @@ pub fn pick_candidate(candidates: &[IpAddr], selector: &str) -> Result<IpAddr, (
         };
     }
     let pattern = Regex::new(selector).map_err(|_| ())?;
+    // 压缩形式与展开形式都参与匹配：IPv6 的 `2408::1` 与 `2408:0:0:0:0:0:0:1` 是同一地址，
+    // 按网段前缀生成的规则（见 [`prefix_patterns`]）使用展开形式，两种写法都要命中。
     candidates
         .iter()
         .copied()
-        .find(|ip| pattern.is_match(&ip.to_string()))
+        .find(|ip| pattern.is_match(&ip.to_string()) || pattern.is_match(&expanded_text(*ip)))
         .ok_or(())
+}
+
+/// 地址的展开文本：IPv4 与点分文本相同；IPv6 每段写出，段内去掉前导零（如 `2408:0:0:0:0:0:0:1`）。
+pub fn expanded_text(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => ip.segments().iter().map(|seg| format!("{seg:x}")).collect::<Vec<_>>().join(":"),
+    }
+}
+
+/// 为一组候选地址生成“按网段前缀”的正则：IPv4 取前三段，IPv6 取前四段（即 /64 网段）。
+///
+/// 返回的正则可直接作为选择规则保存，界面下拉框用它提供“正则”选项，用户无需手写正则。
+/// 结果去重，保持候选的原有顺序。
+pub fn prefix_patterns(candidates: &[IpAddr]) -> Vec<String> {
+    let mut patterns: Vec<String> = Vec::new();
+    for ip in candidates {
+        let pattern = match ip {
+            IpAddr::V4(ip) => {
+                let octets = ip.octets();
+                format!(r"^{}\.{}\.{}\.", octets[0], octets[1], octets[2])
+            }
+            IpAddr::V6(ip) => {
+                let seg = ip.segments();
+                format!("^{:x}:{:x}:{:x}:{:x}:", seg[0], seg[1], seg[2], seg[3])
+            }
+        };
+        if !patterns.contains(&pattern) {
+            patterns.push(pattern);
+        }
+    }
+    patterns
 }
 
 /// 地址是否可用于公网 DDNS：排除未指定、回环、链路本地与 IPv6 唯一本地地址。
@@ -317,5 +366,54 @@ mod tests {
     fn 候选_空输入得到空列表() {
         assert!(filter_candidates(IpFamily::V6, &[]).is_empty());
         assert!(filter_candidates(IpFamily::V4, &[ip("2408::1")]).is_empty());
+    }
+
+    #[test]
+    fn 正则_按展开前缀命中压缩写法的地址() {
+        // `2408::1` 的展开形式是 `2408:0:0:0:0:0:0:1`，按前缀生成的规则必须能命中它。
+        let candidates = [ip("2408::1"), ip("2409::1")];
+        assert_eq!(pick_candidate(&candidates, "^2408:0:0:0:"), Ok(ip("2408::1")));
+    }
+
+    #[test]
+    fn 前缀选项_ipv6取前四段并去重() {
+        let list = [
+            ip("2408:820c:5b2e:aa50:1c3f:2993:3cb:159f"),
+            ip("2408:820c:5b2e:aa50:2c74:3e2d:db89:b8f5"),
+            ip("2408:820c:5b2e:aa50::65f"),
+            ip("2409::1"),
+        ];
+        assert_eq!(prefix_patterns(&list), vec!["^2408:820c:5b2e:aa50:".to_string(), "^2409:0:0:0:".to_string()]);
+    }
+
+    #[test]
+    fn 前缀选项_ipv4取前三段() {
+        let list = [ip("192.168.6.113"), ip("192.168.6.200")];
+        assert_eq!(prefix_patterns(&list), vec![r"^192\.168\.6\.".to_string()]);
+    }
+
+    #[test]
+    fn 前缀选项_生成的规则能选回所属地址() {
+        let list = [ip("2408:820c:5b2e:aa50::65f"), ip("2409::1")];
+        let patterns = prefix_patterns(&list);
+        assert_eq!(pick_candidate(&list, &patterns[1]), Ok(ip("2409::1")));
+    }
+
+    #[test]
+    fn 选择失败_序号越界写明实际数量() {
+        let err = selection_error(IpFamily::V4, "en0", "2", 1);
+        assert_eq!(err.to_string(), "序号 2 超出范围：网卡 en0 上只有 1 个可用的 IPv4 地址");
+    }
+
+    #[test]
+    fn 选择失败_规则未命中写明规则与数量() {
+        let err = selection_error(IpFamily::V6, "en0", "^fd", 3);
+        assert_eq!(err.to_string(), "匹配规则 ^fd 没有命中网卡 en0 上的任何可用 IPv6 地址（共 3 个）");
+    }
+
+    #[test]
+    fn 选择失败_无候选地址时说明网卡无地址() {
+        let err = selection_error(IpFamily::V4, "eth0", "2", 0);
+        assert_eq!(err.to_string(), "网卡 eth0 上没有符合条件的 IPv4 地址");
     }
 }

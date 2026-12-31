@@ -39,13 +39,37 @@ pub enum NetError {
     /// 读取本机网卡信息失败。
     #[error("读取网卡信息失败: {0}")]
     Interface(String),
-    /// 指定网卡上没有符合条件的地址。
+    /// 指定网卡上没有符合条件的地址（网卡不存在，或没有该协议族的可用地址）。
     #[error("网卡 {nic} 上没有符合条件的 {family} 地址")]
     NoLocalAddress {
         /// 网卡名。
         nic: String,
         /// 协议族。
         family: IpFamily,
+    },
+    /// 序号超出该网卡可用地址的数量。错误文本写明序号与实际数量，便于用户判断该改哪一项。
+    #[error("序号 {index} 超出范围：网卡 {nic} 上只有 {count} 个可用的 {family} 地址")]
+    SelectorOutOfRange {
+        /// 网卡名。
+        nic: String,
+        /// 协议族。
+        family: IpFamily,
+        /// 用户填写的序号（从 1 开始）。
+        index: usize,
+        /// 该网卡上可用地址的数量。
+        count: usize,
+    },
+    /// 匹配规则没有命中该网卡上的任何可用地址。
+    #[error("匹配规则 {rule} 没有命中网卡 {nic} 上的任何可用 {family} 地址（共 {count} 个）")]
+    RuleNoMatch {
+        /// 网卡名。
+        nic: String,
+        /// 协议族。
+        family: IpFamily,
+        /// 规则原文。
+        rule: String,
+        /// 该网卡上可用地址的数量。
+        count: usize,
     },
     /// 外部接口请求失败，内容为面向用户的说明。
     #[error("{0}")]
