@@ -332,6 +332,7 @@ export default memo(() => {
                     {
                       colKey: 'fqdn',
                       title: t('域名'),
+                      fixed: 'left',
                       cell: ({ row }) => (
                         <Space direction="vertical" size={2}>
                           {/* 域名可复制，并可在新标签页以 http 打开；通配符域名无法直接访问。 */}
@@ -347,7 +348,7 @@ export default memo(() => {
                     {
                       colKey: 'value',
                       title: t('当前记录值'),
-                      width: 170,
+                      width: 270,
                       cell: ({ row }) => {
                         // 记录值来自最近一次执行时渲染的结果；任务未执行过（或刚重启）时没有值，给出原因。
                         const value = row.status?.value ?? '';
