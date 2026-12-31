@@ -169,7 +169,7 @@ fn finish(
     record_log(ctx, &info, sub, backend, status.as_u16());
     let message = match status {
         StatusCode::FORBIDDEN => "访问被拒绝",
-        StatusCode::NOT_FOUND => "未找到匹配的服务",
+        StatusCode::NOT_FOUND => "not found service",
         StatusCode::UNAUTHORIZED => "需要认证",
         StatusCode::BAD_GATEWAY => "后端服务不可达",
         _ => "请求失败",
