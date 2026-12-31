@@ -3,6 +3,7 @@ import { Button, Drawer, Input, MessagePlugin, Select, Switch, Textarea } from '
 import { AcmeCa, createAcmeCert, importCert, KeyAlgorithm, SslSource } from 'services/ssl';
 import { useI18n } from 'i18n';
 import Field from '../Field';
+import { UploadIcon } from 'tdesign-icons-react';
 
 /** 添加方式的取值：与接口 source 字段一致，acme 表示 ACME 自动申请。 */
 type FormSource = SslSource;
@@ -301,12 +302,12 @@ export default function CertForm({ visible, onClose, onSaved }: CertFormProps) {
               onChange={(event) => handleFileChange(event, 'key')}
             />
             <Field label={t('证书')} hint={state.certFileName || undefined}>
-              <Button variant='outline' onClick={() => certInputRef.current?.click()}>
+              <Button icon={<UploadIcon />} variant='outline' onClick={() => certInputRef.current?.click()}>
                 {t('选择要上传的证书文件')}
               </Button>
             </Field>
             <Field label='Key' hint={state.keyFileName || undefined}>
-              <Button variant='outline' onClick={() => keyInputRef.current?.click()}>
+              <Button icon={<UploadIcon />} variant='outline' onClick={() => keyInputRef.current?.click()}>
                 {t('选择要上传的Key文件')}
               </Button>
             </Field>

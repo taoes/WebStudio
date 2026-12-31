@@ -2,7 +2,7 @@
  * 英文字典（Web 服务 / 反向代理）。键为中文原文，值为英文译文。
  */
 const dict: Record<string, string> = {
-  '反向代理规则列表': 'Reverse Proxy Rules',
+  '服务列表': 'Service List',
   '添加 Web 服务规则': 'Add Web Service Rule',
   '调整规则顺序': 'Reorder Rules',
   '运行日志': 'Runtime Logs',
@@ -59,6 +59,12 @@ const dict: Record<string, string> = {
   '万事大吉': 'All Good',
   '分组': 'Group',
   '未分组': 'Ungrouped',
+  '输入分组名称': 'Enter group name',
+  '添加分组': 'Add Group',
+  '暂无分组': 'No groups yet',
+  '重命名': 'Rename',
+  '读取分组失败': 'Failed to load groups',
+  '删除后，已关联该分组的服务会改为未分组，确定删除？': 'Services in this group will become ungrouped after deletion. Delete it?',
   '监听类型': 'Listen Type',
   '监听端口': 'Listen Port',
   '监听地址': 'Listen Address',

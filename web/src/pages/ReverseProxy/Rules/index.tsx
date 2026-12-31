@@ -1,9 +1,10 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, MessagePlugin, Popconfirm, Space, Switch, Table, Tag, Tooltip } from 'tdesign-react';
-import { LockOnIcon } from 'tdesign-icons-react';
+import { AddIcon, FileIcon, FolderIcon, LockOnIcon, SettingIcon, SwapIcon } from 'tdesign-icons-react';
 import { deleteRule, listRules, RunStatus, RuleView, setRuleEnabled } from 'services/webservice';
 import { useI18n } from 'i18n';
 import { formatBytes } from 'pages/PortForward/format';
+import GroupDialog from './GroupDialog';
 import LogDialog from './LogDialog';
 import OrderDialog from './OrderDialog';
 import RuleForm from './RuleForm';
@@ -32,6 +33,7 @@ export default memo(() => {
   const [logRule, setLogRule] = useState<RuleView | undefined>(undefined);
   const [allLogsVisible, setAllLogsVisible] = useState(false);
   const [orderVisible, setOrderVisible] = useState(false);
+  const [groupsVisible, setGroupsVisible] = useState(false);
   // 正在切换启停的规则 id，避免重复点击。
   const [toggling, setToggling] = useState<string | null>(null);
 
@@ -111,22 +113,22 @@ export default memo(() => {
       )}
       <Card
         bordered
-        title={t('反向代理规则列表')}
+        title={t('服务列表')}
         actions={
           <Space>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<AddIcon />} theme='primary' onClick={openCreate}>
               {t('添加 Web 服务规则')}
             </Button>
-            <Button variant='outline' onClick={() => setOrderVisible(true)}>
+            <Button icon={<SwapIcon />} variant='outline' onClick={() => setOrderVisible(true)}>
               {t('调整规则顺序')}
             </Button>
-            <Button variant='outline' theme='warning' onClick={() => setAllLogsVisible(true)}>
+            <Button icon={<FileIcon />} variant='outline' theme='warning' onClick={() => setAllLogsVisible(true)}>
               {t('运行日志')}
             </Button>
-            <Button variant='outline' theme='default' onClick={() => MessagePlugin.info(t('暂未实现'))}>
+            <Button icon={<SettingIcon />} variant='outline' theme='default' onClick={() => MessagePlugin.info(t('暂未实现'))}>
               {t('模块设置')}
             </Button>
-            <Button variant='outline' theme='success' onClick={() => MessagePlugin.info(t('暂未实现'))}>
+            <Button icon={<FolderIcon />} variant='outline' theme='success' onClick={() => setGroupsVisible(true)}>
               {t('分组管理')}
             </Button>
           </Space>
@@ -268,6 +270,8 @@ export default memo(() => {
           onClose={() => setLogRule(undefined)}
         />
         <LogDialog visible={allLogsVisible} mode='all' onClose={() => setAllLogsVisible(false)} />
+        {/* 分组变更会改写规则（改名或取消关联），关闭弹窗后重新加载列表；变更时已保存在服务端，无需等待。 */}
+        <GroupDialog visible={groupsVisible} onClose={() => setGroupsVisible(false)} onChanged={() => refresh()} />
         <OrderDialog
           visible={orderVisible}
           rules={rules}

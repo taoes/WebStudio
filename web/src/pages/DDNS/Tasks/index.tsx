@@ -18,6 +18,7 @@ import { formatUnix, getRecordStateText, getWebhookStateText } from '../format';
 import Style from '../ddns.module.less';
 import LogDialog from './LogDialog';
 import TaskForm from './TaskForm';
+import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
 
 /** 列表自动刷新间隔，用于更新同步状态与时间。 */
 const REFRESH_INTERVAL = 5000;
@@ -239,10 +240,10 @@ export default memo(() => {
         headerBordered
         actions={
           <Space>
-            <Button variant="outline" onClick={() => refresh()} loading={loading}>
+            <Button icon={<RefreshIcon />} variant="outline" onClick={() => refresh()} loading={loading}>
               {t('刷新')}
             </Button>
-            <Button theme="primary" onClick={() => openForm()}>
+            <Button icon={<AddIcon />} theme="primary" onClick={() => openForm()}>
               {t('添加任务')}
             </Button>
           </Space>

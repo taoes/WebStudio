@@ -3,6 +3,7 @@ import { Alert, Button, Card, Input, InputNumber, MessagePlugin, Select, Space, 
 import { FtpSpec, FtpStatus, saveFtp } from 'services/fileservice';
 import { useI18n } from 'i18n';
 import { Field, useFileServiceState, WarningsAlert } from '../shared';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /** 服务类型选项。 */
 const IP_VERSION_OPTIONS = [
@@ -167,7 +168,7 @@ export default memo(() => {
           </Field>
         )}
         <Space style={{ marginTop: 16 }}>
-          <Button theme='primary' loading={saving} onClick={handleSave}>
+          <Button icon={<SaveIcon />} theme='primary' loading={saving} onClick={handleSave}>
             {t('保存修改')}
           </Button>
         </Space>

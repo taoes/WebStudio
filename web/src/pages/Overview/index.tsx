@@ -94,7 +94,7 @@ export default memo(() => {
    */
   const moduleList: { key: string; name: string }[] = [
     { key: 'portforward', name: t('端口转发') },
-    { key: 'reverseproxy', name: t('反向代理') },
+    { key: 'reverseproxy', name: t('Web 服务') },
     { key: 'ddns', name: t('动态域名') },
     { key: 'wol', name: t('网络唤醒') },
     { key: 'ipfilter', name: t('IP 过滤') },

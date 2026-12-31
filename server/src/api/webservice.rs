@@ -154,6 +154,78 @@ pub async fn all_logs(State(state): State<AppState>, headers: HeaderMap) -> Resu
     Ok(Json(LogsResponse { ret: RET_OK, list }))
 }
 
+/// 分组列表响应；增删改之后返回最新的完整列表，前端无需再单独请求。
+#[derive(Debug, Serialize)]
+pub struct GroupsResponse {
+    /// 业务返回码，固定为 0。
+    pub ret: i32,
+    /// 全部分组名，顺序与添加顺序一致。
+    pub list: Vec<String>,
+}
+
+/// 新增分组的请求体。
+#[derive(Debug, Deserialize)]
+pub struct GroupCreateRequest {
+    /// 新分组名。
+    pub name: String,
+}
+
+/// 重命名分组的请求体。
+#[derive(Debug, Deserialize)]
+pub struct GroupRenameRequest {
+    /// 原分组名。
+    pub old_name: String,
+    /// 新分组名。
+    pub name: String,
+}
+
+/// 删除分组的请求体。
+#[derive(Debug, Deserialize)]
+pub struct GroupRemoveRequest {
+    /// 要删除的分组名；已关联该分组的规则会改为未分组。
+    pub name: String,
+}
+
+/// `GET /api/webservice/groups`：分组列表。
+pub async fn list_groups(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<GroupsResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let list = run_manager(&state, |manager| Ok(manager.list_groups())).await?;
+    Ok(Json(GroupsResponse { ret: RET_OK, list }))
+}
+
+/// `POST /api/webservice/groups`：新增分组。
+pub async fn create_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<GroupCreateRequest>,
+) -> Result<Json<GroupsResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let list = run_manager(&state, move |manager| manager.create_group(&body.name)).await?;
+    Ok(Json(GroupsResponse { ret: RET_OK, list }))
+}
+
+/// `PUT /api/webservice/groups`：重命名分组，已关联的规则同步改名。
+pub async fn rename_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<GroupRenameRequest>,
+) -> Result<Json<GroupsResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let list = run_manager(&state, move |manager| manager.rename_group(&body.old_name, &body.name)).await?;
+    Ok(Json(GroupsResponse { ret: RET_OK, list }))
+}
+
+/// `POST /api/webservice/groups/remove`：删除分组，已关联的规则取消关联（改为未分组）。
+pub async fn remove_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<GroupRemoveRequest>,
+) -> Result<Json<GroupsResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let list = run_manager(&state, move |manager| manager.remove_group(&body.name)).await?;
+    Ok(Json(GroupsResponse { ret: RET_OK, list }))
+}
+
 /// 在阻塞线程中执行管理器的一个方法，并把错误转换为接口错误。
 async fn run_manager<T, F>(state: &AppState, f: F) -> Result<T, ApiError>
 where

@@ -13,6 +13,7 @@ import {
 } from 'services/ssl';
 import { useI18n } from 'i18n';
 import CertForm from './CertForm';
+import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
 
 /** 存在申请中的证书时的轮询间隔（毫秒）。 */
 const POLL_INTERVAL = 3000;
@@ -253,10 +254,10 @@ export default memo(() => {
         title={t('SSL证书')}
         actions={
           <Space>
-            <Button variant='outline' onClick={() => load()}>
+            <Button icon={<RefreshIcon />} variant='outline' onClick={() => load()}>
               {t('刷新')}
             </Button>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<AddIcon />} theme='primary' onClick={openCreate}>
               {t('添加证书')}
             </Button>
           </Space>

@@ -278,3 +278,27 @@ export async function listAllLogs(): Promise<AccessLog[]> {
   const res = await get<{ list: AccessLog[] }>('/api/webservice/logs');
   return res.list;
 }
+
+/** 读取分组列表，顺序与添加顺序一致。分组只是名称列表，保存在服务配置中。 */
+export async function listGroups(): Promise<string[]> {
+  const res = await get<{ list: string[] }>('/api/webservice/groups');
+  return res.list;
+}
+
+/** 新增分组，返回最新的分组列表。名称不能为空、不能超过 32 个字符，且不能重名。 */
+export async function createGroup(name: string): Promise<string[]> {
+  const res = await post<{ list: string[] }>('/api/webservice/groups', { name });
+  return res.list;
+}
+
+/** 重命名分组，已关联该分组的规则同步改名，返回最新的分组列表。 */
+export async function renameGroup(oldName: string, name: string): Promise<string[]> {
+  const res = await put<{ list: string[] }>('/api/webservice/groups', { old_name: oldName, name });
+  return res.list;
+}
+
+/** 删除分组，已关联该分组的规则改为未分组（规则本身保留），返回最新的分组列表。 */
+export async function removeGroup(name: string): Promise<string[]> {
+  const res = await post<{ list: string[] }>('/api/webservice/groups/remove', { name });
+  return res.list;
+}

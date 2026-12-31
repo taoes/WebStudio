@@ -35,7 +35,7 @@ const ipRuleListPage = (kind: IpRuleKind) =>
 
 /**
  * lucky 管理后台菜单结构（与 lucky 的 web/adminviews/src/components/Pmenu.vue 保持一致）：
- * 总览、程序日志、端口转发、反向代理、动态域名、网络唤醒、安全相关、设置、关于。
+ * 总览、程序日志、端口转发、Web 服务、动态域名、网络唤醒、安全相关、设置、关于。
  * 路由路径使用英文，菜单文字使用 lucky 中的中文名称。
  */
 const luckyRoutes: IRouter[] = [
@@ -67,12 +67,12 @@ const luckyRoutes: IRouter[] = [
   },
   {
     path: '/reverseproxy',
-    meta: { title: '反向代理', Icon: ServiceIcon },
+    meta: { title: 'Web 服务', Icon: ServiceIcon },
     children: [
       {
         path: 'rules',
         Component: lazy(() => import('pages/ReverseProxy/Rules')),
-        meta: { title: '代理规则' },
+        meta: { title: '服务列表' },
       },
     ],
   },

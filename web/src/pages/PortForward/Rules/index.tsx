@@ -6,6 +6,7 @@ import { formatBytes, STATUS_TEXT } from '../format';
 import LogDialog from './LogDialog';
 import RuleForm from './RuleForm';
 import Style from './rules.module.less';
+import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
 
 /** 列表自动刷新间隔，用于更新流量与连接数。 */
 const REFRESH_INTERVAL = 5000;
@@ -100,10 +101,10 @@ export default memo(() => {
       title={t('转发规则列表')}
       actions={
         <Space>
-          <Button variant='outline' onClick={() => refresh()}>
+          <Button icon={<RefreshIcon />} variant='outline' onClick={() => refresh()}>
             {t('刷新')}
           </Button>
-          <Button theme='primary' onClick={openCreate}>
+          <Button icon={<AddIcon />} theme='primary' onClick={openCreate}>
             {t('添加转发规则')}
           </Button>
         </Space>

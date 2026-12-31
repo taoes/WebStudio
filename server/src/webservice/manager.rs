@@ -64,11 +64,16 @@ impl Entry {
     }
 }
 
-/// 内部可变状态：规则列表，顺序即界面顺序。
+/// 内部可变状态：规则列表，顺序即界面顺序；另有分组名称列表（按添加顺序）。
 struct Inner {
     /// 所有规则。
     entries: Vec<Entry>,
+    /// 分组列表。子规则的分组只能取这里的名称，空串表示未分组。
+    groups: Vec<String>,
 }
+
+/// 分组名最多字符数，超出时提示用户，避免界面与配置文件被异常长的名称撑坏。
+const MAX_GROUP_NAME_CHARS: usize = 32;
 
 /// Web 服务规则管理器，供 API 层共享。
 pub struct WebServiceManager {
@@ -84,7 +89,20 @@ impl WebServiceManager {
     /// 从配置文件加载规则。此时只加载配置，不启动监听；启动请调用 [`WebServiceManager::start_enabled`]。
     pub fn load(store: ConfigStore) -> Result<Self, WebServiceError> {
         let loaded = store::load(&store)?;
-        loaded.warnings.iter().for_each(|warning| tracing::warn!(%warning, "Web 服务配置存在问题"));
+        let groups = store::load_groups(&store)?;
+        let mut warnings = loaded.warnings;
+        warnings.extend(groups.warnings);
+        warnings.iter().for_each(|warning| tracing::warn!(%warning, "Web 服务配置存在问题"));
+        // 规则里引用过、但分组列表中没有的名称（旧版本的自由文本分组）补进列表：
+        // 这样界面可以看到并管理它们，删除或改名时也能同步到规则上。
+        let mut known = groups.names;
+        for record in &loaded.records {
+            for name in referenced_groups(&record.spec) {
+                if !known.contains(&name) {
+                    known.push(name);
+                }
+            }
+        }
         let entries = loaded
             .records
             .into_iter()
@@ -99,14 +117,84 @@ impl WebServiceManager {
             .collect();
         Ok(Self {
             store,
-            inner: Mutex::new(Inner { entries }),
-            warnings: loaded.warnings,
+            inner: Mutex::new(Inner { entries, groups: known }),
+            warnings,
         })
     }
 
     /// 加载时的配置提示，供界面展示；正常时为空。
     pub fn warnings(&self) -> Vec<String> {
         self.warnings.clone()
+    }
+
+    /// 分组列表，顺序与添加顺序一致。分组只是名称列表，保存在 `webservice.toml` 的 `groups` 段中。
+    pub fn list_groups(&self) -> Vec<String> {
+        self.lock().groups.clone()
+    }
+
+    /// 新增分组。名称去掉首尾空白后不能为空、不能超过 [`MAX_GROUP_NAME_CHARS`] 个字符，且不能与已有分组重名。
+    pub fn create_group(&self, name: &str) -> Result<Vec<String>, WebServiceError> {
+        let name = normalize_group_name(name)?;
+        let mut inner = self.lock();
+        if inner.groups.contains(&name) {
+            return Err(WebServiceError::Invalid(format!("分组已存在: {name}")));
+        }
+        let mut groups = inner.groups.clone();
+        groups.push(name);
+        store::save_groups(&self.store, &groups)?;
+        inner.groups = groups;
+        Ok(inner.groups.clone())
+    }
+
+    /// 重命名分组，并把所有引用该分组的子规则与默认规则改为新名称。
+    pub fn rename_group(&self, old: &str, new: &str) -> Result<Vec<String>, WebServiceError> {
+        let mut inner = self.lock();
+        let old = existing_group(&inner, old)?;
+        let new = normalize_group_name(new)?;
+        if old == new {
+            return Ok(inner.groups.clone());
+        }
+        if inner.groups.contains(&new) {
+            return Err(WebServiceError::Invalid(format!("分组已存在: {new}")));
+        }
+        let groups: Vec<String> = inner
+            .groups
+            .iter()
+            .map(|group| if *group == old { new.clone() } else { group.clone() })
+            .collect();
+        self.persist_groups(&mut inner, groups, &old, &new)
+    }
+
+    /// 删除分组，并取消所有已关联该分组的子规则与默认规则的关联（改为未分组）。规则本身保留。
+    pub fn remove_group(&self, name: &str) -> Result<Vec<String>, WebServiceError> {
+        let mut inner = self.lock();
+        let name = existing_group(&inner, name)?;
+        let groups: Vec<String> = inner.groups.iter().filter(|group| **group != name).cloned().collect();
+        self.persist_groups(&mut inner, groups, &name, "")
+    }
+
+    /// 把分组列表与规则中的引用一起落盘，成功后再更新内存状态。
+    ///
+    /// 先写规则、后写分组列表。如果第二步失败，下次加载时规则里引用的名称会自动补进分组列表，
+    /// 因此不会留下引用了不存在分组的规则。`to` 为空串时表示取消关联（未分组）。
+    fn persist_groups(
+        &self,
+        inner: &mut Inner,
+        groups: Vec<String>,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<String>, WebServiceError> {
+        let mut records = records_of(inner);
+        for record in records.iter_mut() {
+            retarget_group(&mut record.spec, from, to);
+        }
+        store::save(&self.store, &records)?;
+        store::save_groups(&self.store, &groups)?;
+        for (entry, record) in inner.entries.iter_mut().zip(records) {
+            entry.record = record;
+        }
+        inner.groups = groups;
+        Ok(inner.groups.clone())
     }
 
     /// 按配置启动所有已启用的规则。单条失败只记录在该规则的错误信息里。
@@ -124,8 +212,8 @@ impl WebServiceManager {
 
     /// 新增规则。规则 id 与子规则 id 由管理器分配。
     pub fn create(&self, spec: RuleSpec) -> Result<RuleView, WebServiceError> {
-        let spec = prepare(spec)?;
         let mut inner = self.lock();
+        let spec = prepare(spec, &inner.groups)?;
         let record = RuleRecord {
             id: new_id(),
             spec,
@@ -151,7 +239,7 @@ impl WebServiceManager {
     pub fn update(&self, id: &str, spec: RuleSpec) -> Result<RuleView, WebServiceError> {
         let mut inner = self.lock();
         let index = position(&inner, id)?;
-        let spec = prepare(spec)?;
+        let spec = prepare(spec, &inner.groups)?;
         let mut records = records_of(&inner);
         records[index].spec = spec.clone();
         store::save(&self.store, &records)?;
@@ -250,8 +338,12 @@ fn records_of(inner: &Inner) -> Vec<RuleRecord> {
 ///
 /// 请求中已有且在本规则内未重复的子规则 id 原样保留（保证访问日志等能对应上）；
 /// id 为空或与同规则内前面的子规则重复时分配新 id。
-fn prepare(spec: RuleSpec) -> Result<RuleSpec, WebServiceError> {
+fn prepare(spec: RuleSpec, groups: &[String]) -> Result<RuleSpec, WebServiceError> {
     let mut spec = spec.normalized().map_err(WebServiceError::Invalid)?;
+    // 子规则只能引用分组列表中已有的分组，空串表示未分组。
+    if let Some(missing) = referenced_groups(&spec).into_iter().find(|group| !groups.contains(group)) {
+        return Err(WebServiceError::Invalid(format!("分组不存在: {missing}，请先在分组管理中添加")));
+    }
     let mut used: Vec<String> = Vec::new();
     let mut assign = |sub: &mut SubRuleSpec| {
         if sub.id.is_empty() || used.contains(&sub.id) {
@@ -286,6 +378,47 @@ fn apply(entry: &mut Entry) {
             tracing::warn!(rule = %entry.record.id, error = %err, "Web 服务规则启动失败");
             entry.status = RuleStatus::Error;
             entry.error = err;
+        }
+    }
+}
+
+/// 规范化分组名：去掉首尾空白，不能为空，长度不能超过 [`MAX_GROUP_NAME_CHARS`]。
+fn normalize_group_name(name: &str) -> Result<String, WebServiceError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(WebServiceError::Invalid("分组名不能为空".to_string()));
+    }
+    if name.chars().count() > MAX_GROUP_NAME_CHARS {
+        return Err(WebServiceError::Invalid(format!("分组名不能超过 {MAX_GROUP_NAME_CHARS} 个字符")));
+    }
+    Ok(name.to_string())
+}
+
+/// 在分组列表中查找分组（名称先去掉首尾空白）。存在时返回规范化后的名称，不存在时报错。
+fn existing_group(inner: &Inner, name: &str) -> Result<String, WebServiceError> {
+    let name = name.trim();
+    if inner.groups.iter().any(|group| group == name) {
+        Ok(name.to_string())
+    } else {
+        Err(WebServiceError::Invalid(format!("分组不存在: {name}")))
+    }
+}
+
+/// 规则（含默认规则）引用的分组名，已去掉首尾空白，空串不计入。
+fn referenced_groups(spec: &RuleSpec) -> Vec<String> {
+    spec.sub_rules
+        .iter()
+        .chain(std::iter::once(&spec.default_rule))
+        .map(|sub| sub.group.trim().to_string())
+        .filter(|group| !group.is_empty())
+        .collect()
+}
+
+/// 把规则中引用 `from` 的子规则（含默认规则）改为 `to`；`to` 为空串即取消关联。
+fn retarget_group(spec: &mut RuleSpec, from: &str, to: &str) {
+    for sub in spec.sub_rules.iter_mut().chain(std::iter::once(&mut spec.default_rule)) {
+        if sub.group.trim() == from {
+            sub.group = to.to_string();
         }
     }
 }
@@ -601,5 +734,63 @@ mod tests {
         assert_eq!(reloaded.list().len(), 1);
         assert_eq!(reloaded.list()[0].spec.name, "改名");
         assert!(matches!(manager.remove("missing"), Err(WebServiceError::NotFound(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn 分组增删改会同步关联的规则() {
+        let dir = TempDir::new("manager-groups");
+        let manager = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载配置");
+        let backend = spawn_backend().await;
+
+        // 名称去掉首尾空白；空白名、超长名与重名都被拒绝。
+        assert_eq!(manager.create_group("  内网  ").expect("新增"), vec!["内网".to_string()]);
+        assert!(matches!(manager.create_group("   "), Err(WebServiceError::Invalid(_))));
+        assert!(matches!(manager.create_group("内网"), Err(WebServiceError::Invalid(_))));
+        assert!(matches!(manager.create_group(&"长".repeat(33)), Err(WebServiceError::Invalid(_))));
+
+        // 子规则引用不在分组列表中的名称时拒绝保存。
+        let mut unknown = sub("a.test.local", backend);
+        unknown.group = "不存在".to_string();
+        assert!(matches!(
+            manager.create(rule(free_port(), vec![unknown])),
+            Err(WebServiceError::Invalid(_))
+        ));
+
+        // 引用已有分组：默认规则也可以引用。
+        let mut grouped = sub("a.test.local", backend);
+        grouped.group = "内网".to_string();
+        let mut with_default = rule(free_port(), vec![grouped]);
+        with_default.default_rule.group = "内网".to_string();
+        let view = manager.create(with_default).expect("引用已有分组");
+
+        // 旧数据：规则引用了分组列表里没有的名称，加载时补进列表。
+        store::save_groups(&ConfigStore::new(&dir.0), &[]).expect("清空分组列表");
+        let legacy = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载旧数据");
+        assert_eq!(legacy.list_groups(), vec!["内网".to_string()]);
+
+        // 重命名：子规则与默认规则的引用一起改名，并写入配置文件。
+        manager.rename_group("内网", "办公").expect("重命名");
+        let renamed = manager.list();
+        assert_eq!(renamed[0].spec.sub_rules[0].group, "办公");
+        assert_eq!(renamed[0].spec.default_rule.group, "办公");
+        assert_eq!(manager.list_groups(), vec!["办公".to_string()]);
+        let after_rename = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("重新加载");
+        assert_eq!(after_rename.list()[0].spec.sub_rules[0].group, "办公");
+
+        // 删除：已关联的规则取消关联（改为未分组），规则本身保留。
+        manager.remove_group("办公").expect("删除分组");
+        assert!(manager.list_groups().is_empty());
+        let after_remove = manager.list();
+        assert_eq!(after_remove.len(), 1);
+        assert_eq!(after_remove[0].id, view.id);
+        assert_eq!(after_remove[0].spec.sub_rules[0].group, "");
+        assert_eq!(after_remove[0].spec.default_rule.group, "");
+        let reloaded = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("删除后重新加载");
+        assert!(reloaded.list_groups().is_empty());
+        assert_eq!(reloaded.list()[0].spec.sub_rules[0].group, "");
+
+        // 不存在的分组不能改名或删除。
+        assert!(matches!(manager.remove_group("办公"), Err(WebServiceError::Invalid(_))));
+        assert!(matches!(manager.rename_group("办公", "x"), Err(WebServiceError::Invalid(_))));
     }
 }

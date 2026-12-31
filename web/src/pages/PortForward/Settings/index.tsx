@@ -2,6 +2,7 @@ import React, { memo, useEffect, useState } from 'react';
 import { Button, Card, Divider, InputNumber, MessagePlugin, Space, Switch } from 'tdesign-react';
 import { getSettings, saveSettings, Settings } from 'services/portforward';
 import { useI18n } from 'i18n';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /**
  * 端口转发设置页：全局开关、全局数量与连接上限、单 IP 限制。
@@ -86,7 +87,7 @@ export default memo(() => {
       </Row>
 
       <Space style={{ marginTop: 16 }}>
-        <Button theme='primary' loading={saving} onClick={handleSave}>
+        <Button icon={<SaveIcon />} theme='primary' loading={saving} onClick={handleSave}>
           {t('保存修改')}
         </Button>
       </Space>

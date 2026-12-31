@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import { Button, Card, Empty, MessagePlugin, Popconfirm, Space, Tag } from 'tdesign-react';
-import { DeleteIcon, EditIcon, PoweroffIcon, RefreshIcon } from 'tdesign-icons-react';
+import { AddIcon, DeleteIcon, EditIcon, PoweroffIcon, RefreshIcon } from 'tdesign-icons-react';
 import { deleteWolDevice, listWolDevices, wakeWolDevice, WolDevice } from 'services/wol';
 import { useI18n } from 'i18n';
 import DeviceForm from './DeviceForm';
@@ -100,7 +100,7 @@ export default memo(() => {
             <Button variant='outline' icon={<RefreshIcon />} onClick={() => reload()}>
               {t('刷新')}
             </Button>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<AddIcon />} theme='primary' onClick={openCreate}>
               {t('添加设备')}
             </Button>
           </Space>

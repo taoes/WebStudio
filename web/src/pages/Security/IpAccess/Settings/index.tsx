@@ -4,6 +4,7 @@ import { IpAccessMode, setIpAccessMode } from 'services/ipaccess';
 import { useI18n } from 'i18n';
 import Field from '../../Field';
 import { useIpAccess } from '../shared';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /**
  * IP 访问管理的「访问设置」页：选择访问模式（关闭 / 白名单 / 黑名单）并展示当前访问 IP。
@@ -73,7 +74,7 @@ export default memo(() => {
         message={t('切换为白名单前请确认当前 IP 已在白名单中，否则会被拒之门外。')}
       />
       <Space>
-        <Button theme='primary' loading={saving} disabled={mode === state.mode} onClick={handleSave}>
+        <Button icon={<SaveIcon />} theme='primary' loading={saving} disabled={mode === state.mode} onClick={handleSave}>
           {t('保存修改')}
         </Button>
       </Space>

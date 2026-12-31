@@ -11,7 +11,7 @@ import {
   type SubmitContext,
 } from 'tdesign-react';
 import { Select } from 'tdesign-react';
-import { BrowseIcon, BrowseOffIcon, LockOnIcon, UserIcon } from 'tdesign-icons-react';
+import { BrowseIcon, BrowseOffIcon, LockOnIcon, LoginIcon, UserIcon } from 'tdesign-icons-react';
 import { useAppDispatch, useAppSelector } from 'modules/store';
 import { selectGlobal } from 'modules/global';
 import { login } from 'modules/user';
@@ -157,7 +157,7 @@ export default memo(() => {
             </Checkbox>
           </div>
           <FormItem className={Style.btnContainer}>
-            <Button block size='large' type='submit' loading={submitting}>
+            <Button icon={<LoginIcon />} block size='large' type='submit' loading={submitting}>
               {t('登录')}
             </Button>
           </FormItem>

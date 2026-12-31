@@ -3,6 +3,7 @@ import { Alert, Button, Card, Checkbox, Input, InputNumber, MessagePlugin, Space
 import { DlnaSpec, DlnaStatus, saveDlna } from 'services/fileservice';
 import { useI18n } from 'i18n';
 import { Field, useFileServiceState, WarningsAlert } from '../shared';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /** 端口是否在可设置范围内。 */
 const validPort = (value: number) => Number.isInteger(value) && value >= 1024 && value <= 65535;
@@ -115,7 +116,7 @@ export default memo(() => {
           </Space>
         </Field>
         <Space style={{ marginTop: 16 }}>
-          <Button theme='primary' loading={saving} onClick={handleSave}>
+          <Button icon={<SaveIcon />} theme='primary' loading={saving} onClick={handleSave}>
             {t('保存修改')}
           </Button>
         </Space>

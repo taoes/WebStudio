@@ -4,6 +4,7 @@ import { deleteIpRule, IpRule, IpRuleKind } from 'services/ipaccess';
 import { useI18n } from 'i18n';
 import { MODE_LABELS, useIpAccess } from '../shared';
 import RuleForm from './RuleForm';
+import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
 
 /** 名单标题的中文原文，按种类区分。 */
 const TITLES: Record<IpRuleKind, string> = {
@@ -77,10 +78,10 @@ export default memo(({ kind }: IpRuleListsProps) => {
         title={t(TITLES[kind])}
         actions={
           <Space>
-            <Button variant='outline' onClick={() => reload()}>
+            <Button icon={<RefreshIcon />} variant='outline' onClick={() => reload()}>
               {t('刷新')}
             </Button>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<AddIcon />} theme='primary' onClick={openCreate}>
               {t('添加')}
             </Button>
           </Space>

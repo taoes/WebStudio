@@ -3,6 +3,7 @@ import { Alert, Button, Card, Input, InputNumber, MessagePlugin, Space, Switch, 
 import { saveWebDav, WebDavSpec, WebDavStatus } from 'services/fileservice';
 import { useI18n } from 'i18n';
 import { Field, useFileServiceState, WarningsAlert } from '../shared';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /** 监听 IP 的粗略校验：IPv4 或包含冒号的 IPv6 文本；具体合法性由服务端确认。 */
 const LOOKS_LIKE_IP = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$/;
@@ -97,7 +98,7 @@ export default memo(() => {
           </Space>
         </Field>
         <Space style={{ marginTop: 16 }}>
-          <Button theme='primary' loading={saving} onClick={handleSave}>
+          <Button icon={<SaveIcon />} theme='primary' loading={saving} onClick={handleSave}>
             {t('保存修改')}
           </Button>
         </Space>

@@ -4,6 +4,7 @@ import { DdnsSettings, getSettings, saveSettings } from 'services/ddns';
 import { useI18n } from 'i18n';
 import Field from '../Field';
 import Style from '../ddns.module.less';
+import { SaveIcon } from 'tdesign-icons-react';
 
 /**
  * 动态域名全局设置页。目前只有全局 Webhook 开关：关闭时所有任务的 Webhook 都不会发送，
@@ -50,7 +51,7 @@ export default memo(() => {
               />
             </Field>
             <Space>
-              <Button theme="primary" loading={saving} onClick={handleSave}>
+              <Button icon={<SaveIcon />} theme="primary" loading={saving} onClick={handleSave}>
                 {t('保存修改')}
               </Button>
             </Space>

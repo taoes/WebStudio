@@ -8,6 +8,7 @@ import { LOGIN_PATH } from 'utils/auth';
 import { useI18n } from 'i18n';
 
 import Style from './index.module.less';
+import { CheckIcon } from 'tdesign-icons-react';
 
 const { FormItem } = Form;
 
@@ -100,7 +101,7 @@ export default memo(() => {
           <Input type='password' clearable placeholder={t('再次输入新密码')} />
         </FormItem>
         <FormItem>
-          <Button type='submit' theme='primary' loading={submitting}>
+          <Button icon={<CheckIcon />} type='submit' theme='primary' loading={submitting}>
             {t('确认修改')}
           </Button>
         </FormItem>

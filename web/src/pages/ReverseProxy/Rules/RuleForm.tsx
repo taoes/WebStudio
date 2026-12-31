@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Checkbox, Dialog, Drawer, Input, InputNumber, MessagePlugin, Radio, Select, Switch, Table, Textarea } from 'tdesign-react';
-import { AddIcon } from 'tdesign-icons-react';
-import { createRule, IpFilterMode, RuleMode, RuleView, updateRule } from 'services/webservice';
+import { AddIcon, ApplicationIcon } from 'tdesign-icons-react';
+import { createRule, IpFilterMode, listGroups, RuleMode, RuleView, updateRule } from 'services/webservice';
 import { useI18n } from 'i18n';
 import { Field, Section } from './shared';
 import SubRuleFields from './SubRuleFields';
+import GroupDialog, { applyGroupChange, GroupChange } from './GroupDialog';
 import { fromRuleDraft, newSubDraft, RuleDraft, splitLines, SubDraft, toRuleDraft, validateRuleDraft, validateSubDraft } from './draft';
 import Style from './rules.module.less';
 
@@ -132,10 +133,31 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
       default_rule: { ...prev.default_rule, corazawaf: prev.corazawaf },
     }));
 
-  // 已有分组名（去重），供子规则的分组下拉选择。
-  const groups = Array.from(
-    new Set([...draft.sub_rules.map((sub) => sub.group), draft.default_rule.group].filter((group) => group.trim() !== '')),
-  );
+  // 分组列表（来自服务配置），供子规则的分组下拉选择。分组管理弹窗中的变更通过 handleGroupsChanged 同步到这里。
+  const [groups, setGroups] = useState<string[]>([]);
+  const [groupsVisible, setGroupsVisible] = useState(false);
+  useEffect(() => {
+    listGroups()
+      .then(setGroups)
+      .catch((err) => MessagePlugin.error(err instanceof Error ? err.message : t('读取分组失败')));
+  }, [t]);
+
+  /**
+   * 分组发生改名或删除后，同步更新草稿：列表、子规则、默认规则以及正在编辑的子规则弹窗。
+   * 服务端已经改过已保存的规则，这里只是让未保存的草稿与之保持一致，避免保存时因引用了已删除的分组而失败。
+   */
+  const handleGroupsChanged = (list: string[], change?: GroupChange) => {
+    setGroups(list);
+    if (!change) {
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      sub_rules: prev.sub_rules.map((sub) => applyGroupChange(sub, change)),
+      default_rule: applyGroupChange(prev.default_rule, change),
+    }));
+    setEditing((prev) => (prev ? { ...prev, draft: applyGroupChange(prev.draft, change) } : prev));
+  };
 
   // 监听类型的全选与半选状态。
   const allListen = draft.listen_ipv4 && draft.listen_ipv6;
@@ -310,7 +332,7 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
                 options={CORAZA_OPTIONS.map((value) => ({ label: t('无'), value }))}
                 onChange={(value) => patch({ corazawaf: String(value) })}
               />
-              <Button variant='outline' theme='warning' onClick={applyCorazaToAll}>
+              <Button icon={<ApplicationIcon />} variant='outline' theme='warning' onClick={applyCorazaToAll}>
                 {t('应用到所有子规则')}
               </Button>
             </div>
@@ -504,9 +526,11 @@ export default function RuleForm({ visible, rule, onClose, onSaved }: IRuleFormP
               onChange={(changes) =>
                 setEditing((prev) => (prev ? { ...prev, draft: { ...prev.draft, ...changes } } : prev))
               }
+              onManageGroups={() => setGroupsVisible(true)}
             />
           )}
         </Dialog>
+        <GroupDialog visible={groupsVisible} onClose={() => setGroupsVisible(false)} onChanged={handleGroupsChanged} />
       </div>
     </Drawer>
   );

@@ -4,6 +4,7 @@ import { deleteMount, Mount } from 'services/fileservice';
 import { useI18n } from 'i18n';
 import { useFileServiceState, useListView, WarningsAlert } from '../shared';
 import MountForm from './MountForm';
+import { FolderAddIcon, RefreshIcon } from 'tdesign-icons-react';
 
 /**
  * 共享目录列表页：每个目录以名称对外提供，WebDAV 等协议共用这里的配置。
@@ -49,10 +50,10 @@ export default memo(() => {
         title={t('共享目录')}
         actions={
           <Space>
-            <Button variant='outline' onClick={() => reload()}>
+            <Button icon={<RefreshIcon />} variant='outline' onClick={() => reload()}>
               {t('刷新')}
             </Button>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<FolderAddIcon />} theme='primary' onClick={openCreate}>
               {t('添加共享目录')}
             </Button>
           </Space>

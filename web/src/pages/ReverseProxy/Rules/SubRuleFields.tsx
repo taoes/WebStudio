@@ -1,9 +1,10 @@
 import React from 'react';
-import { Button, Input, MessagePlugin, Radio, Select, Switch, Textarea } from 'tdesign-react';
+import { Button, Input, Radio, Select, Switch, Textarea } from 'tdesign-react';
 import { useI18n } from 'i18n';
 import type { SubDraft } from './draft';
 import { Field } from './shared';
 import Style from './rules.module.less';
+import { FolderIcon } from 'tdesign-icons-react';
 
 interface ISubRuleFieldsProps {
   /** 子规则草稿（含默认规则）。 */
@@ -14,13 +15,15 @@ interface ISubRuleFieldsProps {
   groups: string[];
   /** 修改字段。 */
   onChange: (changes: Partial<SubDraft>) => void;
+  /** 打开分组管理弹窗。 */
+  onManageGroups: () => void;
 }
 
 /**
  * 子规则（与默认规则）的编辑字段，两者共用同一套表单。
  * 字段与顺序参照截图：名称、开关、分组、服务类型、前端/后端地址、CorazaWAF、各转发开关与安全设置。
  */
-export default function SubRuleFields({ sub, isDefault = false, groups, onChange }: ISubRuleFieldsProps) {
+export default function SubRuleFields({ sub, isDefault = false, groups, onChange, onManageGroups }: ISubRuleFieldsProps) {
   const { t } = useI18n();
 
   return (
@@ -39,17 +42,16 @@ export default function SubRuleFields({ sub, isDefault = false, groups, onChange
 
       <Field label={t('分组')}>
         <div className={Style.inlineRow}>
+          {/* 只能从分组列表中选择，新分组需先在“分组管理”中添加。 */}
           <Select
             value={sub.group || undefined}
             placeholder={t('未分组')}
             filterable
-            creatable
             clearable
             options={groups.map((group) => ({ label: group, value: group }))}
             onChange={(value) => onChange({ group: typeof value === 'string' ? value : '' })}
           />
-          {/* 分组管理的独立增删功能尚未实现，这里只给出提示。 */}
-          <Button variant='text' theme='primary' onClick={() => MessagePlugin.info(t('暂未实现'))}>
+          <Button icon={<FolderIcon />} variant='text' theme='primary' onClick={onManageGroups}>
             {t('分组管理')}
           </Button>
         </div>

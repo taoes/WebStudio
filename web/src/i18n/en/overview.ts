@@ -13,7 +13,7 @@ const dict: Record<string, string> = {
   '下行速率': 'Download Rate',
   '动态域名': 'Dynamic DNS',
   '协程数（异步任务）': 'Async Tasks',
-  '反向代理': 'Reverse Proxy',
+  'Web 服务': 'Web Service',
   '发送总量': 'Total Sent',
   '启用 {enabled} · 运行 {running}': 'Enabled {enabled} · Running {running}',
   '实时刷新': 'Live',

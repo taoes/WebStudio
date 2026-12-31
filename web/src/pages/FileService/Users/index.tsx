@@ -4,6 +4,7 @@ import { deleteUser, User } from 'services/fileservice';
 import { useI18n } from 'i18n';
 import { useFileServiceState, useListView, WarningsAlert } from '../shared';
 import UserForm from './UserForm';
+import { RefreshIcon, UserAddIcon } from 'tdesign-icons-react';
 
 /**
  * 文件服务用户列表页：管理用于 FTP、WebDAV 登录的独立账号及其目录授权。
@@ -51,10 +52,10 @@ export default memo(() => {
         title={t('用户列表')}
         actions={
           <Space>
-            <Button variant='outline' onClick={() => reload()}>
+            <Button icon={<RefreshIcon />} variant='outline' onClick={() => reload()}>
               {t('刷新')}
             </Button>
-            <Button theme='primary' onClick={openCreate}>
+            <Button icon={<UserAddIcon />} theme='primary' onClick={openCreate}>
               {t('添加用户')}
             </Button>
           </Space>

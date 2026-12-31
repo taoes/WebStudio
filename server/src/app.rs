@@ -111,6 +111,14 @@ pub fn build_router(web_dir: &Path, state: AppState, cors_origins: &[String]) ->
             get(api::webservice::list_rules).post(api::webservice::create_rule),
         )
         .route("/api/webservice/rules/order", put(api::webservice::reorder_rules))
+        // 分组接口：分组是保存在 webservice.toml 中的名称列表。删除分组会取消已关联规则的关联。
+        .route(
+            "/api/webservice/groups",
+            get(api::webservice::list_groups)
+                .post(api::webservice::create_group)
+                .put(api::webservice::rename_group),
+        )
+        .route("/api/webservice/groups/remove", post(api::webservice::remove_group))
         .route(
             "/api/webservice/rules/{id}",
             put(api::webservice::update_rule).delete(api::webservice::delete_rule),

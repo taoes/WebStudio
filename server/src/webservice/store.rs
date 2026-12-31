@@ -23,6 +23,10 @@ const SECTION: &str = "rules";
 const KEY_LIST: &str = "list";
 /// `rules.list` 不是数组时的提示文案。
 const LIST_NOT_ARRAY: &str = "webservice.toml 的 rules.list 必须是数组，本次未加载任何规则；修正文件后重启服务";
+/// 分组列表所在的段名（`[groups] list = ["...", ...]`）。分组是普通的名称列表，与规则列表分开保存。
+const GROUPS_SECTION: &str = "groups";
+/// `groups.list` 不是数组时的提示文案。
+const GROUPS_NOT_ARRAY: &str = "webservice.toml 的 groups.list 必须是数组，本次未加载任何分组；修正文件后重启服务";
 
 /// 读取结果：可用的规则与给页面展示的提示。
 #[derive(Debug, Default)]
@@ -78,4 +82,52 @@ fn unparsable_items(store: &ConfigStore) -> Result<Vec<Value>, WebServiceError> 
         .into_iter()
         .filter(|item| item.clone().try_into::<RuleRecord>().is_err())
         .collect())
+}
+
+/// 分组读取结果。
+#[derive(Debug, Default)]
+pub struct GroupsLoaded {
+    /// 分组名，顺序与文件一致；已去掉首尾空白并去重。
+    pub names: Vec<String>,
+    /// 配置问题提示，正常时为空。
+    pub warnings: Vec<String>,
+}
+
+/// 读取分组列表。文件或段不存在时返回空列表；非字符串或空白的条目跳过并给出提示。
+pub fn load_groups(store: &ConfigStore) -> Result<GroupsLoaded, WebServiceError> {
+    let raw = store.get(ConfigModule::WebService, GROUPS_SECTION, &[KEY_LIST], Value::Array(Vec::new()))?;
+    let Value::Array(items) = raw else {
+        return Ok(GroupsLoaded {
+            names: Vec::new(),
+            warnings: vec![GROUPS_NOT_ARRAY.to_string()],
+        });
+    };
+    let mut loaded = GroupsLoaded::default();
+    for (index, item) in items.iter().enumerate() {
+        match item.as_str().map(str::trim).filter(|name| !name.is_empty()) {
+            Some(name) if loaded.names.iter().any(|existing| existing == name) => {}
+            Some(name) => loaded.names.push(name.to_string()),
+            None => loaded.warnings.push(format!(
+                "webservice.toml 第 {} 个分组不是有效的名称，已跳过（保存时原样保留在文件中）",
+                index + 1
+            )),
+        }
+    }
+    Ok(loaded)
+}
+
+/// 整段覆盖写回分组列表，并保留文件中无法识别的原始条目。`groups.list` 不是数组时拒绝保存。
+pub fn save_groups(store: &ConfigStore, names: &[String]) -> Result<(), WebServiceError> {
+    let raw = store.get(ConfigModule::WebService, GROUPS_SECTION, &[KEY_LIST], Value::Array(Vec::new()))?;
+    let Value::Array(existing) = raw else {
+        return Err(WebServiceError::Invalid(format!("{GROUPS_NOT_ARRAY}，为避免覆盖内容已拒绝保存")));
+    };
+    let mut items: Vec<Value> = names.iter().cloned().map(Value::String).collect();
+    items.extend(
+        existing
+            .into_iter()
+            .filter(|item| item.as_str().map(str::trim).filter(|name| !name.is_empty()).is_none()),
+    );
+    store.set(ConfigModule::WebService, GROUPS_SECTION, &[KEY_LIST], Value::Array(items))?;
+    Ok(())
 }
