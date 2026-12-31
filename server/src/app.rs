@@ -74,6 +74,7 @@ pub fn build_router(web: WebSource, state: AppState, cors_origins: &[String]) ->
         .route("/api/ddns/tasks/{id}/domains/remove", post(api::ddns::remove_domain))
         .route("/api/ddns/tasks/{id}/domains/sync", post(api::ddns::trigger_domain))
         .route("/api/ddns/ip-test", post(api::ddns::test_ip))
+        .route("/api/ddns/nic-addresses", post(api::ddns::list_nic_addresses))
         // 文件服务接口（共享目录、用户、WebDAV），均需登录；各处理函数内部自行校验 token。
         .route("/api/fileservice/state", get(api::fileservice::get_state))
         .route("/api/fileservice/webdav", put(api::fileservice::put_webdav))

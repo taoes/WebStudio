@@ -26,6 +26,7 @@ import {
   TaskMode,
   TaskSpec,
   TaskView,
+  listNicAddresses,
   testIp,
   updateTask,
   WebhookSetting,
@@ -290,6 +291,7 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
         {needV4 ? (
           <IpSection
             title={t('IPv4 设置（{ipv4Addr} 已被引用，自动启用）')}
+            ipv6={false}
             setting={spec.ipv4}
             custom={custom}
             testing={testing === 'ipv4'}
@@ -302,6 +304,7 @@ export default function TaskForm({ visible, task, onClose, onSaved }: ITaskFormP
         {needV6 ? (
           <IpSection
             title={t('IPv6 设置（{ipv6Addr} 已被引用，自动启用）')}
+            ipv6
             setting={spec.ipv6}
             custom={custom}
             testing={testing === 'ipv6'}
@@ -481,9 +484,17 @@ function Hint({ text }: { text: string }) {
   return <div className={Style.hintBlock}>{text}</div>;
 }
 
+/**
+ * “默认”选项的占位值。下拉框的选项值不能是空字符串（空串在组件里可能被当作未选中），
+ * 所以用它代表存储中的空规则，保存时再换回空串。
+ */
+const AUTO_VALUE = 'auto';
+
 interface IIpSectionProps {
   /** 分组标题。 */
   title: string;
+  /** 是否为 IPv6；决定向服务端请求哪个协议族的网卡地址。 */
+  ipv6: boolean;
   /** 当前协议族的 IP 设置。 */
   setting: IpSetting;
   /** 是否定制模式（展示选择规则等高级项）。 */
@@ -496,9 +507,71 @@ interface IIpSectionProps {
   onTest: () => void;
 }
 
-/** IPv4 / IPv6 的获取设置分组。 */
-function IpSection({ title, setting, custom, testing, onChange, onTest }: IIpSectionProps) {
+/** 判断选择规则是否为纯序号（旧配置中的数字写法）。 */
+const isOrdinal = (rule: string): boolean => /^\d+$/.test(rule);
+
+/**
+ * IPv4 / IPv6 的获取设置分组。
+ *
+ * 选择规则只在“通过网卡获取”时生效，因此只在该模式下展示。
+ * 规则用下拉框选择：选项来自网卡上的真实可用地址，用户无需手动输入序号。
+ */
+function IpSection({ title, ipv6, setting, custom, testing, onChange, onTest }: IIpSectionProps) {
   const { t } = useI18n();
+  const nicMode = setting.mode === 'nic';
+  const nic = setting.nic.trim();
+  const showSelector = custom && nicMode;
+  const [addresses, setAddresses] = useState<string[]>([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
+
+  // 网卡名或模式变化时重新读取可选地址；cancelled 防止旧请求的结果覆盖新请求。
+  useEffect(() => {
+    if (!showSelector) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAddresses(true);
+    listNicAddresses(ipv6, nic)
+      .then((list) => {
+        if (!cancelled) {
+          setAddresses(list);
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setAddresses([]);
+          MessagePlugin.error(err.message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingAddresses(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showSelector, ipv6, nic]);
+
+  // 下拉选项：默认项 + 网卡上每个可用地址（序号从 1 开始，与后端 pick_candidate 一致）。
+  const selected = setting.selector.trim();
+  const options: { label: string; value: string }[] = [
+    { label: t('第一个可用地址（默认）'), value: AUTO_VALUE },
+    ...addresses.map((address, index) => ({
+      label: t('第 {n} 个：{ip}', { n: index + 1, ip: address }),
+      value: String(index + 1),
+    })),
+  ];
+  // 旧配置兼容：已保存的序号若超出当前网卡地址数，或保存的是正则，仍保留为一个选项，
+  // 避免打开表单时被静默改成默认值。读取中不补选项，防止闪现误导文案。
+  if (!loadingAddresses && selected !== '' && !options.some((option) => option.value === selected)) {
+    options.push(
+      isOrdinal(selected)
+        ? { label: t('第 {n} 个（当前网卡上没有该地址）', { n: selected }), value: selected }
+        : { label: t('正则（旧配置）：{rule}', { rule: selected }), value: selected },
+    );
+  }
+
   return (
     <Section title={title}>
       <Field label={t('获取公网 IP 方式')}>
@@ -528,15 +601,22 @@ function IpSection({ title, setting, custom, testing, onChange, onTest }: IIpSec
           />
         </Field>
       )}
-      {custom && (
+      {showSelector && (
         <Field
           label={t('IP 选择匹配规则')}
-          hint={t('留空取第一个可用地址；填序号（如 2）取第 2 个；其他内容按正则匹配')}
+          hint={
+            loadingAddresses
+              ? t('正在读取网卡地址…')
+              : addresses.length === 0
+                ? t('未找到该网卡的可用地址，请检查网卡名称')
+                : t('序号只计可用地址（已排除回环、链路本地、唯一本地地址）')
+          }
         >
-          <Input
-            value={setting.selector}
-            onChange={(value) => onChange({ selector: String(value) })}
-            placeholder={t('留空')}
+          <Select
+            value={selected === '' ? AUTO_VALUE : selected}
+            options={options}
+            loading={loadingAddresses}
+            onChange={(value) => onChange({ selector: value === AUTO_VALUE ? '' : String(value) })}
           />
         </Field>
       )}

@@ -361,3 +361,12 @@ export async function testIp(ipv6: boolean, setting: IpSetting): Promise<string>
   const res = await post<{ ip: string }>('/api/ddns/ip-test', { ipv6, setting });
   return res.ip;
 }
+
+/**
+ * 列出网卡上的可选地址，顺序即序号顺序（第 1 个为下标 0）。
+ * 网卡名为空或网卡不存在时返回空数组，界面据此只保留“第一个可用地址”选项。
+ */
+export async function listNicAddresses(ipv6: boolean, nic: string): Promise<string[]> {
+  const res = await post<{ list: string[] }>('/api/ddns/nic-addresses', { ipv6, nic });
+  return res.list;
+}

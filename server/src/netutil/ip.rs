@@ -58,19 +58,34 @@ pub async fn fetch_ip(family: IpFamily, source: &IpSource, timeout: Duration) ->
 
 /// 从网卡中选出符合协议族与选择规则的地址。
 pub fn nic_address(family: IpFamily, name: &str, selector: &str) -> Result<IpAddr, NetError> {
-    let interfaces = if_addrs::get_if_addrs().map_err(|err| NetError::Interface(err.to_string()))?;
-    let candidates: Vec<IpAddr> = interfaces
-        .iter()
-        .filter(|iface| iface.name == name)
-        .filter_map(|iface| match (family, iface.ip()) {
-            (IpFamily::V4, IpAddr::V4(ip)) => Some(IpAddr::V4(ip)),
-            (IpFamily::V6, IpAddr::V6(ip)) => Some(IpAddr::V6(ip)),
-            _ => None,
-        })
-        .filter(|ip| is_usable(*ip))
-        .collect();
+    let candidates = nic_candidates(family, name)?;
     pick_candidate(&candidates, selector)
         .map_err(|_| NetError::NoLocalAddress { nic: name.to_string(), family })
+}
+
+/// 列出网卡上可用于公网 DDNS 的候选地址，顺序与序号一一对应（第 1 个为下标 0）。
+///
+/// 网卡不存在时返回空列表而不是错误：界面据此显示“没有可选地址”，而不是报系统错误。
+pub fn nic_candidates(family: IpFamily, name: &str) -> Result<Vec<IpAddr>, NetError> {
+    let interfaces = if_addrs::get_if_addrs().map_err(|err| NetError::Interface(err.to_string()))?;
+    let ips: Vec<IpAddr> = interfaces
+        .iter()
+        .filter(|iface| iface.name == name)
+        .map(|iface| iface.ip())
+        .collect();
+    Ok(filter_candidates(family, &ips))
+}
+
+/// 从原始地址中筛出协议族匹配且可用的地址，保持原有顺序。
+///
+/// 序号只计算筛选后的地址：链路本地、唯一本地、回环等地址不会占用序号，
+/// 因此“第 2 个”指的是界面列表中的第 2 个可用地址，而不是网卡上的第 2 个原始地址。
+pub fn filter_candidates(family: IpFamily, ips: &[IpAddr]) -> Vec<IpAddr> {
+    ips.iter()
+        .copied()
+        .filter(|ip| matches!((family, ip), (IpFamily::V4, IpAddr::V4(_)) | (IpFamily::V6, IpAddr::V6(_))))
+        .filter(|ip| is_usable(*ip))
+        .collect()
 }
 
 /// 按选择规则从候选地址中取一个。
@@ -243,5 +258,64 @@ mod tests {
         assert!(!is_usable(ip("fd12::1")));
         assert!(!is_usable(ip("fe80::1")));
         assert!(!is_usable(ip("::1")));
+    }
+
+    #[test]
+    fn 选择_空列表任何规则都失败() {
+        let candidates: [IpAddr; 0] = [];
+        assert_eq!(pick_candidate(&candidates, ""), Err(()));
+        assert_eq!(pick_candidate(&candidates, "1"), Err(()));
+        assert_eq!(pick_candidate(&candidates, "^24"), Err(()));
+    }
+
+    #[test]
+    fn 选择_序号越界返回失败() {
+        let candidates = [ip("2408::1")];
+        assert_eq!(pick_candidate(&candidates, "1"), Ok(ip("2408::1")));
+        assert_eq!(pick_candidate(&candidates, "2"), Err(()));
+        assert_eq!(pick_candidate(&candidates, "99"), Err(()));
+    }
+
+    #[test]
+    fn 选择_序号优先于同形正则() {
+        // “2” 作为正则会匹配第一个地址（含字符 2），但它是序号，必须取第 2 个。
+        let candidates = [ip("2408::2"), ip("2409::1")];
+        assert_eq!(pick_candidate(&candidates, "2"), Ok(ip("2409::1")));
+    }
+
+    #[test]
+    fn 选择_忽略首尾空白() {
+        let candidates = [ip("2408::1"), ip("2408::2")];
+        assert_eq!(pick_candidate(&candidates, " 2 "), Ok(ip("2408::2")));
+        assert_eq!(pick_candidate(&candidates, "   "), Ok(ip("2408::1")));
+    }
+
+    #[test]
+    fn 选择_ipv4序号取第n个() {
+        let candidates = [ip("203.0.113.5"), ip("203.0.113.6")];
+        assert_eq!(pick_candidate(&candidates, "2"), Ok(ip("203.0.113.6")));
+        assert_eq!(pick_candidate(&candidates, "3"), Err(()));
+    }
+
+    #[test]
+    fn 候选_只保留协议族匹配且可用的地址() {
+        let raw = [ip("fe80::1"), ip("2408::1"), ip("fd00::2"), ip("203.0.113.1"), ip("2408::2")];
+        assert_eq!(filter_candidates(IpFamily::V6, &raw), vec![ip("2408::1"), ip("2408::2")]);
+        assert_eq!(filter_candidates(IpFamily::V4, &raw), vec![ip("203.0.113.1")]);
+    }
+
+    #[test]
+    fn 候选_序号只计可用地址() {
+        // 网卡上第 1 个原始地址是链路本地地址，不计入序号，所以第 2 个应取到 2408::2。
+        let raw = [ip("fe80::1"), ip("2408::1"), ip("2408::2")];
+        let candidates = filter_candidates(IpFamily::V6, &raw);
+        assert_eq!(pick_candidate(&candidates, "1"), Ok(ip("2408::1")));
+        assert_eq!(pick_candidate(&candidates, "2"), Ok(ip("2408::2")));
+    }
+
+    #[test]
+    fn 候选_空输入得到空列表() {
+        assert!(filter_candidates(IpFamily::V6, &[]).is_empty());
+        assert!(filter_candidates(IpFamily::V4, &[ip("2408::1")]).is_empty());
     }
 }

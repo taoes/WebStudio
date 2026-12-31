@@ -15,6 +15,7 @@ use crate::ddns::model::{DomainTarget, IpSetting, TaskSpec};
 use crate::ddns::runner::probe_ip;
 use crate::ddns::{DdnsError, DdnsManager, DdnsSettings, SyncLog, TaskView};
 use crate::netutil::IpFamily;
+use crate::netutil::ip::nic_candidates;
 
 /// 任务开关请求体。
 #[derive(Debug, Deserialize)]
@@ -106,6 +107,24 @@ pub struct IpTestResponse {
     pub ret: i32,
     /// 探测到的 IP。
     pub ip: IpAddr,
+}
+
+/// 网卡可选地址请求体。
+#[derive(Debug, Deserialize)]
+pub struct NicAddressRequest {
+    /// 是否列出 IPv6 地址；false 表示 IPv4。
+    pub ipv6: bool,
+    /// 网卡名，如 `eth0`。留空时直接返回空列表。
+    pub nic: String,
+}
+
+/// 网卡可选地址响应。
+#[derive(Debug, Serialize)]
+pub struct NicAddressResponse {
+    /// 业务返回码，固定为 0。
+    pub ret: i32,
+    /// 可选地址，顺序即序号顺序：`list[0]` 对应序号 1。界面下拉框据此生成选项。
+    pub list: Vec<IpAddr>,
 }
 
 /// 无数据的成功响应。
@@ -216,6 +235,24 @@ pub async fn test_ip(
         .await
         .map_err(|err| ApiError::new(axum::http::StatusCode::BAD_REQUEST, err.to_string()))?;
     Ok(Json(IpTestResponse { ret: RET_OK, ip }))
+}
+
+/// 列出网卡上的可选地址，供界面下拉框选择“第 N 个”，避免用户手动输入序号。
+pub async fn list_nic_addresses(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<NicAddressRequest>,
+) -> Result<Json<NicAddressResponse>, ApiError> {
+    require_login(&state, &headers).await?;
+    let family = if request.ipv6 { IpFamily::V6 } else { IpFamily::V4 };
+    let nic = request.nic.trim();
+    // 网卡名为空时没有可选地址，不查询系统网卡，避免把“未填写”误报为系统错误。
+    let list = if nic.is_empty() {
+        Vec::new()
+    } else {
+        nic_candidates(family, nic).map_err(|err| ApiError::new(axum::http::StatusCode::BAD_REQUEST, err.to_string()))?
+    };
+    Ok(Json(NicAddressResponse { ret: RET_OK, list }))
 }
 
 /// 任务的同步日志，最新的在前。
