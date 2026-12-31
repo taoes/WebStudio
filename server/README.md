@@ -188,6 +188,6 @@ cargo clippy --all-targets -- -D warnings
 - `src/api/mod.rs`：`/api` 接口实现的公共部分（统一错误、健康检查）。
 - `src/api/portforward.rs`：端口转发接口，只调用 `portforward` 模块的公开方法。
 - `src/portforward/`：端口转发模块，分层说明见 `mod.rs` 文档注释；`manager.rs` 为控制面，`tcp.rs` / `udp.rs` 为数据面，`model.rs` 为配置模型与校验。
-- `src/ssl/`：SSL 证书管理，导入（上传/粘贴）、自签证书（仅测试）与 ACME 自动申请续期（Let's Encrypt、ZeroSSL、测试环境、自定义目录，DNS-01 经 Cloudflare 验证）；证书存于 `ssl.toml`，权限 0600。接口见 `api/ssl.rs`。
+- `src/ssl/`：SSL 证书管理，导入（上传/粘贴）、自签证书（仅测试）与 ACME 自动申请续期（Let's Encrypt、ZeroSSL、测试环境、自定义目录，DNS-01 经 Cloudflare 验证）；证书存于 `ssl.toml`，权限 0600；ACME 账户凭据随证书记录保存在 `acme.account` 中，续期时复用，不再每次新建。可导出 ZIP（`GET /api/ssl/certs/{id}/export`，含私钥，仅已就绪证书可导出）。接口见 `api/ssl.rs`。
 - `src/ipaccess/`：IP 访问管理，白名单 / 黑名单模式限制可访问本服务的来源 IP；规则存于 `ipaccess.toml`，回环地址始终放行，修改时拒绝把当前访问 IP 拒之门外。中间件与接口见 `api/ipaccess.rs`。
 - `src/netutil/ip_filter.rs`：IP 与网段的黑白名单判断，端口转发与 IP 访问管理共用。

@@ -5,7 +5,9 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, AppState, RET_OK, parse_enum, require_login};
@@ -240,6 +242,46 @@ pub async fn renew_cert(
     }))
 }
 
+/// `GET /api/ssl/certs/{id}/export`：导出证书包（ZIP），内含 `cert.pem`、`fullchain.pem`、`key.pem`，
+/// 有中间证书时还有 `chain.pem`。
+///
+/// **安全说明**：ZIP 中包含私钥，私钥会离开服务器，因此接口必须登录后才能调用。
+/// 只有状态为“可用”的证书可以导出，申请中或失败的记录返回 400。
+/// 私钥内容不写入日志，响应头 `Cache-Control: no-store` 禁止代理与浏览器缓存这份文件。
+pub async fn export_cert(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    require_login(&state, &headers).await?;
+    let manager = state.ssl.clone();
+    let archive = run_blocking(move || manager.export(&id)).await?;
+    let disposition = HeaderValue::from_str(&content_disposition(&archive.file_name)).map_err(|err| {
+        tracing::error!(error = %err, "导出文件名无法放入响应头");
+        ApiError::internal()
+    })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("application/zip")),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        archive.bytes,
+    )
+        .into_response())
+}
+
+/// 生成 `Content-Disposition` 头：`filename` 只含 ASCII（非 ASCII 替换为 `_`），
+/// `filename*` 用 RFC 5987 百分号编码保留中文等原始文件名。
+fn content_disposition(file_name: &str) -> String {
+    let ascii: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' })
+        .collect();
+    let encoded = utf8_percent_encode(file_name, NON_ALPHANUMERIC);
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
+}
+
 /// `DELETE /api/ssl/certs/{id}`：删除证书记录。
 pub async fn delete_cert(
     State(state): State<AppState>,
@@ -265,4 +307,45 @@ where
             ApiError::internal()
         })?
         .map_err(ApiError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ssl::model::{AcmeAccount, AcmeConfig, CaKind, CertStatus, KeyAlgorithm};
+
+    #[test]
+    fn 视图不包含_acme_账户凭据与私钥() {
+        let record = CertRecord {
+            id: "c1".to_string(),
+            status: CertStatus::Ready,
+            key_pem: "-----BEGIN PRIVATE KEY-----SECRET-----END PRIVATE KEY-----".to_string(),
+            acme: Some(AcmeConfig {
+                ca: CaKind::LetsEncrypt,
+                ca_url: "https://ca.test/dir".to_string(),
+                key_algorithm: KeyAlgorithm::Rsa2048,
+                cf_token: "cf-secret".to_string(),
+                account: Some(AcmeAccount {
+                    ca_url: "https://ca.test/dir".to_string(),
+                    credentials: "ACCOUNT-SECRET".to_string(),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&CertView::from(&record)).expect("序列化视图");
+        assert!(!json.contains("ACCOUNT-SECRET"), "{json}");
+        assert!(!json.contains("SECRET"), "私钥不应出现在视图中: {json}");
+        assert!(!json.contains("cf-secret"), "令牌不应出现在视图中: {json}");
+    }
+
+    #[test]
+    fn 下载头文件名只含_ascii_且可还原中文() {
+        let header = content_disposition("测试 证书\"x.zip");
+        assert!(header.starts_with("attachment; filename=\""), "{header}");
+        // 普通文件名部分不能含非 ASCII 字符，引号也必须被替换。
+        let plain = header.split("; filename*=").next().expect("有 filename 段");
+        assert!(plain.is_ascii() && plain.matches('"').count() == 2, "{plain}");
+        assert!(header.contains("filename*=UTF-8''"), "{header}");
+    }
 }

@@ -1,4 +1,4 @@
-import { del, get, post } from 'utils/request';
+import { del, get, instance, post } from 'utils/request';
 
 /**
  * SSL 证书接口的类型与调用封装，与服务端 `server/src/ssl` 的 JSON 结构保持一致。
@@ -212,3 +212,32 @@ export async function renewCert(id: string): Promise<SslCert> {
 export function deleteCert(id: string): Promise<{ ret: number }> {
   return del<{ ret: number }>(`${BASE}/certs/${encodeURIComponent(id)}`);
 }
+
+/**
+ * 导出证书包（ZIP，含证书、证书链与私钥），返回 Blob，由页面触发下载。
+ *
+ * ZIP 内含私钥，接口需要登录。以 blob 返回时，错误响应（如证书仍在申请中的 400）的 JSON 信息
+ * 由 request 拦截器读出后抛出，因此这里不需要单独处理。
+ */
+export async function exportCert(id: string): Promise<Blob> {
+  return (await instance.get(`${BASE}/certs/${encodeURIComponent(id)}/export`, {
+    responseType: 'blob',
+  })) as unknown as Blob;
+}
+
+/**
+ * 导出文件名，规则与服务端 `server/src/ssl/export.rs` 的 `archive_file_name` 保持一致：
+ * 优先备注，其次第一个域名，都没有时用 `certificate`；只保留字母、数字、`-`、`_`、`.`，
+ * 首尾的 `.`、`_` 去掉，最多 64 个字符。
+ * 浏览器通过 `a.download` 决定保存名，因此这里自行生成，不依赖响应头。
+ */
+export const exportFileName = (cert: SslCert): string => {
+  const clean = (raw: string): string =>
+    Array.from(raw.trim())
+      .slice(0, 64)
+      .join('')
+      .replace(/[^\p{L}\p{N}\-_.]/gu, '_')
+      .replace(/^[._]+|[._]+$/g, '');
+  const stem = [cert.remark, cert.domains[0] ?? ''].map(clean).find((name) => name) ?? 'certificate';
+  return `${stem}.zip`;
+};

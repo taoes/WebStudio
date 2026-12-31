@@ -28,6 +28,22 @@ instance.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * 以 blob 方式请求（如文件下载）时，错误响应体是 Blob 而不是对象，取不到 `msg`。
+ * 这里把 Blob 按 JSON 读出，取出其中的 `msg`；读取或解析失败时返回 undefined。
+ */
+const readBlobMessage = async (data: unknown): Promise<string | undefined> => {
+  if (!(data instanceof Blob)) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(await data.text());
+    return typeof parsed?.msg === 'string' ? parsed.msg : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 instance.interceptors.response.use(
   (response) => {
     const { data } = response;
@@ -41,9 +57,13 @@ instance.interceptors.response.use(
     // 非约定格式（如纯文本接口）原样返回
     return data;
   },
-  (error) => {
+  async (error) => {
     const status = error?.response?.status;
-    const msg = error?.response?.data?.msg || error?.message || t('网络请求失败');
+    const msg =
+      error?.response?.data?.msg ||
+      (await readBlobMessage(error?.response?.data)) ||
+      error?.message ||
+      t('网络请求失败');
     // 401 表示未登录或登录已失效：清除本地登录态并回到登录页。
     // 在登录页本身时不跳转，避免登录失败（同样是 401）时页面刷新。
     if (status === 401 && window.location.pathname !== LOGIN_PATH) {

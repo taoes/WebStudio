@@ -13,10 +13,11 @@ use toml::Value;
 
 use super::acme::{self, Issued, IssueParams};
 use super::error::SslError;
+use super::export::{self, Archive};
 use super::keys;
 use super::model::{
-    AcmeConfig, CaKind, CertRecord, CertSource, CertStatus, EabCredential, KeyAlgorithm, RENEW_BEFORE_SECS,
-    decode_hmac_key, normalize_ca_url, normalize_domains, normalize_email, normalize_remark,
+    AcmeAccount, AcmeConfig, CaKind, CertRecord, CertSource, CertStatus, EabCredential, KeyAlgorithm,
+    RENEW_BEFORE_SECS, decode_hmac_key, normalize_ca_url, normalize_domains, normalize_email, normalize_remark,
 };
 use super::pem::{self, CertInfo};
 use super::store;
@@ -151,6 +152,7 @@ impl SslManager {
             token
         };
         let now = now_secs();
+        let account = if self_signed { None } else { self.shared_account(&ca_url) };
         let acme = AcmeConfig {
             ca: input.ca,
             ca_url,
@@ -159,6 +161,7 @@ impl SslManager {
             auto_renew: input.auto_renew,
             eab,
             cf_token,
+            account,
         };
         let mut record = CertRecord {
             id: new_id(),
@@ -203,6 +206,23 @@ impl SslManager {
         let updated = self.begin_issue(id)?;
         self.spawn_issue(id.to_string());
         Ok(updated)
+    }
+
+    /// 导出证书包（ZIP，含证书、私钥与证书链）。只有状态为“可用”的记录可以导出。
+    ///
+    /// 返回的内容含私钥，调用方必须已完成登录校验；这里不记录任何证书或私钥内容。
+    pub fn export(&self, id: &str) -> Result<Archive, SslError> {
+        let cert = self.get(id).ok_or_else(|| SslError::NotFound(id.to_string()))?;
+        match cert.status {
+            CertStatus::Ready => {}
+            CertStatus::Issuing => return Err(SslError::Invalid("证书正在申请中，完成后才能导出".to_string())),
+            CertStatus::Failed => {
+                return Err(SslError::Invalid("证书申请失败，无法导出，请先重新申请".to_string()));
+            }
+        }
+        let archive = export::build(&cert)?;
+        tracing::info!(id = %id, "导出证书包");
+        Ok(archive)
     }
 
     /// 删除证书记录。
@@ -282,39 +302,37 @@ impl SslManager {
     }
 
     /// 执行一次申请（ACME 或自签），成功则替换证书内容，失败则记录原因。
+    /// 本次新建的 ACME 账户无论申请成败都会写回记录，下一次才能复用。
     async fn run_issue(&self, id: &str) {
         let Some(record) = self.get(id) else { return };
         let Some(acme) = record.acme.clone() else { return };
-        let domains = record.domains.clone();
 
-        let outcome: Result<(Issued, CertInfo), SslError> = if acme.ca == CaKind::SelfSigned {
-            let alg = acme.key_algorithm;
-            match tokio::task::spawn_blocking(move || keys::self_signed(&domains, alg)).await {
-                Ok(Ok((cert_pem, key_pem))) => pem::validate_pair(&cert_pem, &key_pem)
-                    .map(|info| (Issued { cert_pem, key_pem }, info)),
-                Ok(Err(err)) => Err(err),
-                Err(err) => Err(SslError::Internal(format!("自签证书任务异常: {err}"))),
-            }
-        } else {
-            let params = IssueParams {
-                ca_url: acme.ca_url.clone(),
-                eab: acme.eab.clone(),
-                email: acme.email.clone(),
-                domains,
-                cf_token: acme.cf_token.clone(),
-                key_algorithm: acme.key_algorithm,
+        let (new_account, outcome): (Option<String>, Result<(Issued, CertInfo), SslError>) =
+            if acme.ca == CaKind::SelfSigned {
+                let domains = record.domains.clone();
+                let alg = acme.key_algorithm;
+                let outcome = match tokio::task::spawn_blocking(move || keys::self_signed(&domains, alg)).await {
+                    Ok(Ok((cert_pem, key_pem))) => pem::validate_pair(&cert_pem, &key_pem)
+                        .map(|info| (Issued { cert_pem, key_pem }, info)),
+                    Ok(Err(err)) => Err(err),
+                    Err(err) => Err(SslError::Internal(format!("自签证书任务异常: {err}"))),
+                };
+                (None, outcome)
+            } else {
+                let params = issue_params(record.domains.clone(), &acme);
+                let outcome = acme::issue(&params).await;
+                let result = outcome
+                    .result
+                    .and_then(|issued| pem::validate_pair(&issued.cert_pem, &issued.key_pem).map(|info| (issued, info)));
+                (outcome.new_account, result)
             };
-            match acme::issue(&params).await {
-                Ok(issued) => pem::validate_pair(&issued.cert_pem, &issued.key_pem).map(|info| (issued, info)),
-                Err(err) => Err(err),
-            }
-        };
 
         match outcome {
             Ok((issued, info)) => {
                 tracing::info!(id = %id, domains = ?info.domains, "证书申请成功");
                 self.update(id, |cert| {
                     apply_info(cert, &info);
+                    apply_account(cert, new_account);
                     cert.status = CertStatus::Ready;
                     cert.error = String::new();
                     cert.cert_pem = issued.cert_pem;
@@ -325,11 +343,22 @@ impl SslManager {
                 tracing::warn!(id = %id, error = %err, "证书申请失败");
                 let message = err.to_string();
                 self.update(id, |cert| {
+                    apply_account(cert, new_account);
                     cert.status = CertStatus::Failed;
                     cert.error = message;
                 });
             }
         }
+    }
+
+    /// 查找同一目录下已保存的 ACME 账户，供新申请复用，避免每张证书都新建账户
+    /// （Let's Encrypt 对新账户有频率限制）。自签证书与没有账户的目录返回 None。
+    fn shared_account(&self, ca_url: &str) -> Option<AcmeAccount> {
+        self.lock()
+            .iter()
+            .filter_map(|cert| cert.acme.as_ref()?.account.as_ref())
+            .find(|account| account.ca_url == ca_url)
+            .cloned()
     }
 
     /// 修改指定记录并持久化。记录已被删除或写入失败时只记日志，不影响内存状态。
@@ -390,6 +419,32 @@ fn apply_info(record: &mut CertRecord, info: &CertInfo) {
     }
 }
 
+/// 由记录的 ACME 配置组装一次申请的参数。续期与首次申请走同一条路径，
+/// 因此续期时同样会带上已保存的账户，由 `acme::issue` 决定复用还是新建。
+fn issue_params(domains: Vec<String>, acme: &AcmeConfig) -> IssueParams {
+    IssueParams {
+        ca_url: acme.ca_url.clone(),
+        eab: acme.eab.clone(),
+        email: acme.email.clone(),
+        domains,
+        cf_token: acme.cf_token.clone(),
+        key_algorithm: acme.key_algorithm,
+        account: acme.account.clone(),
+    }
+}
+
+/// 把本次新建的 ACME 账户写回记录，并绑定到记录自己的目录地址上。
+/// 没有新账户（复用了旧账户，或记录不是 ACME 来源）时保持原样。
+fn apply_account(cert: &mut CertRecord, credentials: Option<String>) {
+    let (Some(credentials), Some(acme)) = (credentials, cert.acme.as_mut()) else {
+        return;
+    };
+    acme.account = Some(AcmeAccount {
+        ca_url: acme.ca_url.clone(),
+        credentials,
+    });
+}
+
 /// 备注为空时使用第一个域名。
 fn default_remark(remark: &str, domains: &[String]) -> String {
     if remark.is_empty() {
@@ -415,4 +470,174 @@ fn new_id() -> String {
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
     format!("{nanos:x}{:x}", COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::config::ConfigModule;
+
+    /// 临时配置目录，测试结束后删除。
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("webstudio-ssl-{tag}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("创建临时目录");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const CA_URL: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
+
+    /// 构造一条 ACME 来源的记录（不触发任何网络申请）。
+    fn acme_record(id: &str, status: CertStatus, account: Option<AcmeAccount>) -> CertRecord {
+        CertRecord {
+            id: id.to_string(),
+            remark: id.to_string(),
+            source: CertSource::Acme,
+            status,
+            domains: vec!["app.example.com".to_string()],
+            acme: Some(AcmeConfig {
+                ca: CaKind::LetsEncryptStaging,
+                ca_url: CA_URL.to_string(),
+                email: String::new(),
+                key_algorithm: KeyAlgorithm::Rsa2048,
+                auto_renew: true,
+                eab: None,
+                cf_token: "token".to_string(),
+                account,
+            }),
+            created_at: 1,
+            updated_at: 1,
+            ..Default::default()
+        }
+    }
+
+    fn saved_account(ca_url: &str) -> AcmeAccount {
+        AcmeAccount {
+            ca_url: ca_url.to_string(),
+            credentials: r#"{"id":"https://ca.test/acct/1","key_pkcs8":"AAAA","directory":"https://ca.test/dir"}"#
+                .to_string(),
+        }
+    }
+
+    /// 直接写入 ssl.toml，模拟旧版本或手工编辑的文件。
+    fn write_raw(dir: &TempDir, text: &str) {
+        fs::write(ConfigStore::new(&dir.0).path_of(ConfigModule::Ssl), text).expect("写入 ssl.toml");
+    }
+
+    #[test]
+    fn 账户凭据写入后重新加载仍可读取() {
+        let dir = TempDir::new("account-persist");
+        let manager = SslManager::load(ConfigStore::new(&dir.0)).expect("加载");
+        manager
+            .append(acme_record("a1", CertStatus::Failed, None))
+            .expect("写入记录");
+
+        let account = saved_account(CA_URL);
+        manager.update("a1", |cert| apply_account(cert, Some(account.credentials.clone())));
+        drop(manager);
+
+        let reloaded = SslManager::load(ConfigStore::new(&dir.0)).expect("重新加载");
+        let got = reloaded.get("a1").and_then(|cert| cert.acme).and_then(|acme| acme.account);
+        assert_eq!(got, Some(AcmeAccount { ca_url: CA_URL.to_string(), ..account }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 保存账户后配置文件权限仍为_0600() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new("account-perm");
+        let manager = SslManager::load(ConfigStore::new(&dir.0)).expect("加载");
+        manager.append(acme_record("a1", CertStatus::Failed, None)).expect("写入记录");
+        manager.update("a1", |cert| apply_account(cert, Some("{}".to_string())));
+
+        let path = ConfigStore::new(&dir.0).path_of(ConfigModule::Ssl);
+        let mode = fs::metadata(path).expect("读取文件信息").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "ssl.toml 含账户私钥，权限必须为 0600");
+    }
+
+    #[test]
+    fn 旧版本记录没有账户字段也能加载() {
+        let dir = TempDir::new("legacy");
+        write_raw(
+            &dir,
+            r#"
+[certs]
+list = [ { id = "old1", remark = "旧记录", source = "acme", status = "ready", domains = ["app.example.com"], not_before = 1, not_after = 2, cert_pem = "", key_pem = "", acme = { ca = "letsencrypt", ca_url = "https://acme-v02.api.letsencrypt.org/directory", email = "", key_algorithm = "RSA2048", auto_renew = true, cf_token = "tok" }, created_at = 1, updated_at = 1 } ]
+"#,
+        );
+
+        let manager = SslManager::load(ConfigStore::new(&dir.0)).expect("旧格式应可加载");
+        assert!(manager.warnings().is_empty(), "{:?}", manager.warnings());
+        let cert = manager.get("old1").expect("记录存在");
+        let acme = cert.acme.expect("ACME 配置存在");
+        assert_eq!(acme.account, None, "旧记录没有账户，首次续期时才会新建");
+        assert_eq!(acme.cf_token, "tok");
+    }
+
+    #[test]
+    fn 续期时复用已保存的账户而不是新建() {
+        let dir = TempDir::new("renew-reuse");
+        let manager = Arc::new(SslManager::load(ConfigStore::new(&dir.0)).expect("加载"));
+        let account = saved_account(CA_URL);
+        manager
+            .append(acme_record("a1", CertStatus::Ready, Some(account.clone())))
+            .expect("写入记录");
+
+        // 续期会先把状态改为“申请中”，账户必须保留，否则下一步会被当成没有账户而新建。
+        let began = manager.begin_issue("a1").expect("开始续期");
+        assert_eq!(began.acme.as_ref().and_then(|acme| acme.account.clone()), Some(account.clone()));
+
+        // 申请参数带上已保存的账户；acme::issue 会据此复用而不是调用 create。
+        let acme = began.acme.expect("ACME 配置存在");
+        let params = issue_params(began.domains.clone(), &acme);
+        assert_eq!(params.account, Some(account));
+    }
+
+    #[test]
+    fn 新申请复用同一目录下已有的账户() {
+        let dir = TempDir::new("shared-account");
+        let manager = SslManager::load(ConfigStore::new(&dir.0)).expect("加载");
+        let account = saved_account(CA_URL);
+        manager
+            .append(acme_record("a1", CertStatus::Ready, Some(account.clone())))
+            .expect("写入记录");
+
+        assert_eq!(manager.shared_account(CA_URL), Some(account));
+        // 其他目录（如正式环境）不共用 staging 的账户。
+        assert_eq!(manager.shared_account("https://acme-v02.api.letsencrypt.org/directory"), None);
+    }
+
+    #[test]
+    fn 申请中或失败的证书不能导出() {
+        let dir = TempDir::new("export-status");
+        write_raw(
+            &dir,
+            r#"
+[certs]
+list = [
+  { id = "issuing1", remark = "申请中", source = "acme", status = "issuing", domains = ["a.test"], acme = { ca = "letsencrypt", ca_url = "https://x.test/dir", key_algorithm = "RSA2048", cf_token = "t" } },
+  { id = "failed1", remark = "失败", source = "acme", status = "failed", error = "boom", domains = ["b.test"], acme = { ca = "letsencrypt", ca_url = "https://x.test/dir", key_algorithm = "RSA2048", cf_token = "t" } },
+]
+"#,
+        );
+        let manager = SslManager::load(ConfigStore::new(&dir.0)).expect("加载");
+        // 启动时仍处于申请中的记录会被标记为失败，导出同样被拒绝。
+        assert!(matches!(manager.export("issuing1"), Err(SslError::Invalid(_))));
+        assert!(matches!(manager.export("failed1"), Err(SslError::Invalid(_))));
+        assert!(matches!(manager.export("missing"), Err(SslError::NotFound(_))));
+    }
 }

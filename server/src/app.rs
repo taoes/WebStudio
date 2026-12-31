@@ -85,6 +85,7 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         .route("/api/ssl/certs/acme", post(api::ssl::create_acme))
         .route("/api/ssl/certs/{id}", delete(api::ssl::delete_cert))
         .route("/api/ssl/certs/{id}/renew", post(api::ssl::renew_cert))
+        .route("/api/ssl/certs/{id}/export", get(api::ssl::export_cert))
         // IP 访问管理接口，均需登录。
         .route("/api/ipaccess", get(api::ipaccess::get_state))
         .route("/api/ipaccess/mode", put(api::ipaccess::put_mode))
@@ -508,6 +509,54 @@ mod tests {
         let (status, body) = send(&app, request).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body.contains("令牌"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn ssl_导出_ready_证书返回_zip_且需要登录() {
+        let (_dir, app) = test_app("ssl-export");
+        let token = login_token(&app, "admin", "admin").await;
+        // 自签证书同步生成，状态直接为 ready，不需要网络。
+        let create = json_request(
+            Method::POST,
+            "/api/ssl/certs/acme",
+            Some(&token),
+            serde_json::json!({ "ca": "self_signed", "remark": "导出 测试", "domains": ["app.test"], "key_algorithm": "EC256" }),
+        );
+        let (status, body) = send(&app, create).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let id = serde_json::from_str::<serde_json::Value>(&body).expect("JSON")["cert"]["id"]
+            .as_str()
+            .expect("包含证书 id")
+            .to_string();
+
+        // 未登录不能导出（私钥会离开服务器）。
+        let (status, _) = send(&app, get_request(&format!("/api/ssl/certs/{id}/export"), None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let resp = app
+            .clone()
+            .oneshot(get_request(&format!("/api/ssl/certs/{id}/export"), Some(&token)))
+            .await
+            .expect("请求应当成功返回");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "application/zip");
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+        let disposition = resp.headers()[header::CONTENT_DISPOSITION].to_str().expect("ASCII 响应头").to_string();
+        assert!(disposition.starts_with("attachment; filename=\""), "{disposition}");
+        assert!(disposition.contains("filename*=UTF-8''"), "{disposition}");
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.expect("读取响应体");
+
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).expect("响应是合法的 ZIP");
+        let mut names: Vec<String> = zip.file_names().filter_map(|name| name.ok().map(|n| n.into_owned())).collect();
+        names.sort();
+        assert_eq!(names, vec!["cert.pem", "fullchain.pem", "key.pem"]);
+        let mut key = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("key.pem").expect("含私钥"), &mut key).expect("私钥为文本");
+        assert!(key.contains("PRIVATE KEY"), "key.pem 应为 PEM 私钥");
+
+        // 不存在的证书返回 404。
+        let (status, _) = send(&app, get_request("/api/ssl/certs/not-exist/export", Some(&token))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

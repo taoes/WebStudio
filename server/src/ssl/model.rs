@@ -3,6 +3,7 @@
 //! [`CertRecord`] 同时是 `ssl.toml` 的存储结构（snake_case 键）。其中的私钥与 API 令牌
 //! 只在存储层与申请流程内部使用；对前端的视图在 `api::ssl` 中单独裁剪，不会返回这些字段。
 
+use std::fmt;
 use std::net::IpAddr;
 
 use base64::Engine;
@@ -115,6 +116,33 @@ pub struct EabCredential {
     pub hmac_key: String,
 }
 
+/// 已保存的 ACME 账户凭据。
+///
+/// 续期与新申请都优先复用这里保存的账户，而不是每次新建：ACME 账户是续期的前提，
+/// 每次新建既浪费 CA 的账户额度，也让旧账户下的订单无法管理。
+///
+/// 凭据含账户私钥，属于敏感信息：只存在于 `ssl.toml`（权限 0600），不返回给前端，也不写入日志。
+/// `Debug` 手动实现，避免被调试输出带出私钥。
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AcmeAccount {
+    /// 账户所在的 ACME 目录地址。账户只能在同一目录下使用（如 staging 与正式环境互不相通），
+    /// 与 [`AcmeConfig::ca_url`] 不一致时不复用。
+    pub ca_url: String,
+    /// instant-acme 的 `AccountCredentials` 序列化后的 JSON 文本（含账户私钥）。
+    /// 以字符串保存而不是嵌套表，是因为 TOML 不支持 null，而凭据内部有可选字段。
+    pub credentials: String,
+}
+
+impl fmt::Debug for AcmeAccount {
+    /// 只输出目录地址，凭据内容不输出。
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AcmeAccount")
+            .field("ca_url", &self.ca_url)
+            .finish_non_exhaustive()
+    }
+}
+
 /// ACME 申请的配置，用于续期时重新申请。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +161,9 @@ pub struct AcmeConfig {
     pub eab: Option<EabCredential>,
     /// Cloudflare API 令牌（DNS-01 验证用）。属于敏感信息，不会返回给前端。
     pub cf_token: String,
+    /// 已保存的 ACME 账户凭据。旧版本 `ssl.toml` 没有该字段，加载时为 None；
+    /// 申请或续期时若为 None 则新建账户并写回，之后一直复用。不会返回给前端。
+    pub account: Option<AcmeAccount>,
 }
 
 /// 证书记录，对应 `ssl.toml` 中 `[certs] list` 的一项。
