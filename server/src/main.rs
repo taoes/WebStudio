@@ -171,12 +171,12 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("绑定监听地址失败: {}", config.addr))?;
 
-    tracing::info!(
-        addr = %config.addr,
-        web_dir = %config.web_dir.display(),
-        web_embedded = config.web_embedded,
-        "WebStudio 后端已启动"
-    );
+    // 内嵌前端时 web_dir 没有意义，日志中只说明来源。
+    if config.web_embedded {
+        tracing::info!(addr = %config.addr, web = "embedded", "WebStudio 后端已启动");
+    } else {
+        tracing::info!(addr = %config.addr, web_dir = %config.web_dir.display(), "WebStudio 后端已启动");
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown_signal())
         .await

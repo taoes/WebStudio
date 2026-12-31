@@ -2,7 +2,7 @@
 
 本目录包含自动打包脚本 `package.sh`，以及本说明文档。脚本会先构建前端，再把前端产物（`web/dist`）编译进 Rust 服务端，最终生成**单个可执行文件**的发布包，分发时只需复制这一个程序即可运行。
 
-## 一、打包
+## 一、打包（二进制）
 
 在仓库中执行：
 
@@ -40,7 +40,38 @@ build/package.sh
 - 内嵌的前端资源在**编译时**写入二进制。修改前端代码后，需要重新运行 `build/package.sh`，已发布的程序不会自动更新页面。
 - 开发时不需要打包：直接启动后端即可，前端从 `web/dist` 磁盘目录读取（见下文 `WEBSTUDIO_WEB_DIR`）。
 
-## 二、运行
+### 体积优化
+
+- 服务端 release 配置见 `server/Cargo.toml` 的 `[profile.release]`：`opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`strip = "symbols"`。编译时间变长，二进制明显变小。
+- 前端资源在编译服务端时由 `server/build.rs` 预压缩：文本类资源只嵌入 brotli（`.br`）与 gzip（`.gz`）两份副本，运行时按 `Accept-Encoding` 选择；图片等原样嵌入。
+
+## 二、Docker
+
+镜像由 `build/Dockerfile` 构建，三个阶段：Node 构建前端、Rust 以 `embed-web` 编译服务端、运行时镜像只包含最终二进制（基于 `debian:bookworm-slim`，以 uid 10001 非 root 运行，配置与日志位于 `/data`）。构建上下文为仓库根目录，`.dockerignore` 排除了 `target`、`node_modules`、`web/dist` 等目录。
+
+| 脚本 / 文件 | 作用 |
+| --- | --- |
+| `build/docker-build.sh` | 构建镜像。`--tag`、`--platform`、`--no-cache`，`--save` 导出为 `build/output/*.tar.gz`。 |
+| `build/docker-run.sh` | 用 `docker run` 启动。`--port`、`--data-dir`（宿主机目录）、`--host-network`（仅 Linux）。 |
+| `build/docker-compose.yml` | compose 配置，数据保存在命名卷 `webstudio-data`，端口由 `WEBSTUDIO_PORT` 控制（默认 9409）。 |
+
+```bash
+# 构建并用 compose 启动
+docker compose -f build/docker-compose.yml up -d --build
+
+# 或者构建后用 docker run 启动
+build/docker-build.sh
+build/docker-run.sh
+```
+
+注意事项：
+
+- 容器内的「本机终端」与系统监控是容器本身，不是宿主机。
+- 需要宿主机网络（如 WOL 广播）时，Linux 上使用 `--host-network` 或 compose 中的 `network_mode: host`。Docker Desktop 上的 host 网络不是真正的宿主机网络。
+- 使用 `--data-dir` 挂载宿主机目录时，需先 `sudo chown -R 10001:10001 DIR`。
+- 首次启动会创建默认账号 `admin / admin`，请尽快修改密码。
+
+## 三、运行
 
 解压发布包后，直接运行服务端：
 
@@ -58,7 +89,7 @@ WEBSTUDIO_ADDR=0.0.0.0:9409 ./webstudio-server
 
 监听到非本机地址后，请先在程序内配置好访问控制（IP 访问规则），再对外开放。
 
-## 三、环境变量
+## 四、环境变量
 
 所有变量都是可选的。未设置或只包含空白时，使用下表中的默认值。
 

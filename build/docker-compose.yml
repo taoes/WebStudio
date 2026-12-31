@@ -1,0 +1,37 @@
+# WebStudio 的 docker compose 配置。
+#
+# 使用方式（在仓库根目录执行）：
+#   docker compose -f build/docker-compose.yml up -d --build
+#   docker compose -f build/docker-compose.yml logs -f
+#   docker compose -f build/docker-compose.yml down
+#
+# 可选环境变量（写入 .env 或直接导出）：
+#   WEBSTUDIO_PORT   宿主机端口，默认 9409。
+#
+# 数据保存在命名卷 webstudio-data 中（配置、账号、日志），删除容器不会丢失数据；
+# 只有执行 `docker volume rm webstudio-data` 才会删除。
+#
+# Linux 上如果需要 WOL 广播、或希望服务直接使用宿主机网络，可把 ports 段替换为：
+#   network_mode: host
+# 此时服务直接监听宿主机的 9409 端口，WEBSTUDIO_PORT 不再生效。
+# Docker Desktop（macOS/Windows）的 host 网络模式不是真正的宿主机网络，不建议使用。
+
+services:
+  webstudio:
+    build:
+      # 构建上下文为仓库根目录，Dockerfile 位于 build/ 下。
+      context: ..
+      dockerfile: build/Dockerfile
+    image: webstudio:latest
+    container_name: webstudio
+    restart: unless-stopped
+    # 使用 init 进程转发信号并回收僵尸进程（Web 终端会派生子进程）。
+    init: true
+    ports:
+      - "${WEBSTUDIO_PORT:-9409}:9409"
+    volumes:
+      - webstudio-data:/data
+
+volumes:
+  webstudio-data:
+    name: webstudio-data

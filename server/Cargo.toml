@@ -41,10 +41,29 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 russh = "0.67"
 portable-pty = "0.9"
 # 前端资源内嵌（仅 embed-web 特性启用时编译进二进制）。
-rust-embed = { version = "8", optional = true, features = ["mime-guess"] }
+rust-embed = { version = "8", optional = true, features = ["interpolate-folder-path"] }
+# 运行时解压 gzip（客户端不接受压缩时使用）与按文件名推断 Content-Type。
+flate2 = "1"
+mime_guess = "2"
 
 [features]
 # 把 web/dist 编译进二进制，用于发布包；默认关闭，开发构建仍从磁盘读取前端产物。
 embed-web = ["dep:rust-embed"]
 
+[build-dependencies]
+# 构建脚本预压缩前端资源（仅 embed-web 时使用）。
+brotli = "8"
+flate2 = "1"
+
 [dev-dependencies]
+
+# 发布构建体积优化：
+# - opt-level = "s"：按体积优化（比 "z" 更保守，性能损失很小）。
+# - lto = "fat" + codegen-units = 1：跨 crate 全程序优化，删除未使用代码，体积收益最大，编译时间变长。
+# - strip = "symbols"：去掉符号表与调试信息，不影响运行，仅影响崩溃时的堆栈可读性。
+# - panic 保持默认 unwind：tokio 任务 panic 只影响该任务，改为 abort 会让整个进程退出，风险更大。
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
