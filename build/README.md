@@ -52,23 +52,32 @@ build/package.sh
 | 脚本 / 文件 | 作用 |
 | --- | --- |
 | `build/docker-build.sh` | 构建镜像。`--tag`、`--platform`、`--no-cache`，`--save` 导出为 `build/output/*.tar.gz`。 |
-| `build/docker-run.sh` | 用 `docker run` 启动。`--port`、`--data-dir`（宿主机目录）、`--host-network`（仅 Linux）。 |
+| `build/docker-run.sh` | 交互式用 `docker run` 启动，逐项询问网络模式、端口、监听地址与数据挂载方式，每项都有默认值；推荐 `host` 网络模式。`--yes` 跳过询问，`--dry-run` 只打印命令。 |
 | `build/docker-compose.yml` | compose 配置，数据保存在命名卷 `webstudio-data`，端口由 `WEBSTUDIO_PORT` 控制（默认 9409）。 |
 
 ```bash
 # 构建并用 compose 启动
 docker compose -f build/docker-compose.yml up -d --build
 
-# 或者构建后用 docker run 启动
+# 或者构建后交互式启动（推荐）
 build/docker-build.sh
 build/docker-run.sh
+
+# 非交互：host 网络、宿主机目录挂载
+build/docker-run.sh --yes --network host --data-dir ~/webstudio-data
 ```
+
+`docker-run.sh` 的询问顺序：
+
+1. **网络模式**：`1) host`（推荐，默认）局域网设备可直接访问，WOL 唤醒与端口转发可用；`2) bridge` 通过端口映射访问。
+2. **镜像、容器名、服务端口、监听地址**：监听地址 `0.0.0.0` 允许局域网访问，`127.0.0.1` 仅本机。
+3. **数据挂载**：`1) 宿主机目录`（推荐，默认 `~/webstudio-data`）保存配置、账号与日志，便于备份与迁移；`2) 命名卷 webstudio-data`。选择宿主机目录时，脚本会创建目录，并在 Linux 上检查属主；属主不是 uid 10001 时询问是否执行 `sudo chown -R 10001:10001`。
 
 注意事项：
 
 - 容器内的「本机终端」与系统监控是容器本身，不是宿主机。
-- 需要宿主机网络（如 WOL 广播）时，Linux 上使用 `--host-network` 或 compose 中的 `network_mode: host`。Docker Desktop 上的 host 网络不是真正的宿主机网络。
-- 使用 `--data-dir` 挂载宿主机目录时，需先 `sudo chown -R 10001:10001 DIR`。
+- 推荐 host 网络模式。Linux 上 host 模式即宿主机网络；macOS / Windows 的 Docker Desktop 需要在 Settings → Resources → Network 中开启 Enable host networking，否则局域网无法访问。compose 文件默认仍使用端口映射，需要 host 模式时改为 `network_mode: host`。
+- 使用宿主机目录时，容器以 uid 10001 运行，Linux 上需要目录属主为 10001（脚本会检查并询问）。
 - 首次启动会创建默认账号 `admin / admin`，请尽快修改密码。
 
 ## 三、运行

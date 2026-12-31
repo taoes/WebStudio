@@ -1,41 +1,135 @@
 #!/usr/bin/env bash
-# 使用 docker run 启动 WebStudio 容器（与 build/docker-compose.yml 效果相同，适合不使用 compose 的场景）。
+# 交互式启动 WebStudio 容器（docker run）。
+#
+# 直接运行会逐项询问，每项都有默认值，直接回车即可。推荐使用 host 网络模式。
 #
 # 用法：build/docker-run.sh [选项]
-#   --image IMAGE      镜像，默认 webstudio:<版本>（与 docker-build.sh 默认值一致）
-#   --name NAME        容器名，默认 webstudio。同名容器会先被删除再启动，数据卷不受影响。
-#   --port PORT        宿主机端口，映射到容器内 9409，默认 9409
-#   --data-dir DIR     宿主机数据目录，挂载到容器 /data（配置、账号、日志）。
-#                      默认使用命名卷 webstudio-data，数据由 Docker 管理。
-#                      使用目录时，容器以 uid 10001 运行，需要先执行：
-#                        sudo chown -R 10001:10001 DIR
-#   --host-network     使用宿主机网络（仅 Linux 有效）。服务直接监听宿主机 9409，--port 不再生效。
-#   -h, --help         显示用法
+#   --image IMAGE          镜像（默认 webstudio:<版本>，与 docker-build.sh 一致）
+#   --name NAME            容器名（默认 webstudio）
+#   --network host|bridge  网络模式（默认 host，推荐）
+#                          host：容器直接使用宿主机网络，局域网设备可访问，WOL 广播可用
+#                          bridge：独立网络，通过端口映射访问
+#   --port PORT            服务端口（默认 9409）
+#   --bind ADDR            监听地址（默认 0.0.0.0，局域网可访问；填 127.0.0.1 仅本机可访问）
+#   --data-dir DIR         宿主机数据目录（默认使用命名卷 webstudio-data）
+#   --yes                  不询问，未指定的选项全部使用默认值
+#   --dry-run              只打印 docker run 命令，不实际启动
+#   -h, --help             显示用法
 #
-# 启动后访问：http://127.0.0.1:<端口>
+# 注意：脚本只会删除同名容器（即之前由本脚本启动的实例），数据卷与数据目录不受影响。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/server/Cargo.toml" | head -n 1)"
+DEFAULT_IMAGE="webstudio:${VERSION}"
 
-IMAGE="webstudio:${VERSION}"
-NAME="webstudio"
-PORT="9409"
+# 以下变量为空表示未指定，会在之后询问或取默认值。
+IMAGE=""
+NAME=""
+NETWORK=""
+PORT=""
+BIND=""
 DATA_DIR=""
-HOST_NETWORK=0
+ASSUME_YES=0
+DRY_RUN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --image) IMAGE="${2:?--image 需要参数}"; shift ;;
     --name) NAME="${2:?--name 需要参数}"; shift ;;
+    --network) NETWORK="${2:?--network 需要参数}"; shift ;;
     --port) PORT="${2:?--port 需要参数}"; shift ;;
+    --bind) BIND="${2:?--bind 需要参数}"; shift ;;
     --data-dir) DATA_DIR="${2:?--data-dir 需要参数}"; shift ;;
-    --host-network) HOST_NETWORK=1 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    --yes) ASSUME_YES=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "未知参数: $1（使用 --help 查看用法）" >&2; exit 2 ;;
   esac
   shift
 done
+
+# 只有在终端中运行且没有 --yes 时才交互询问；脚本管道或 CI 中运行时使用默认值。
+INTERACTIVE=0
+if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+  INTERACTIVE=1
+fi
+
+# 询问一项设置并写入变量：ask 变量名 提示 默认值。直接回车使用默认值。
+ask() {
+  local answer
+  read -r -p "$2 [$3]: " answer
+  printf -v "$1" '%s' "${answer:-$3}"
+}
+
+# 解析一项设置：已通过参数指定则直接使用；否则交互询问或取默认值。
+resolve() {
+  local value="${!1}"
+  if [ -n "$value" ]; then
+    return 0
+  fi
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    ask "$1" "$2" "$3"
+  else
+    printf -v "$1" '%s' "$3"
+  fi
+}
+
+# 网络模式菜单。host 为推荐项，并写明各自的适用场景。
+ask_network() {
+  echo "网络模式：" >&2
+  echo "  1) host    宿主机网络（推荐）：局域网设备可直接访问，WOL 唤醒与端口转发可用" >&2
+  echo "  2) bridge  端口映射：容器使用独立网络，只能通过映射的端口访问" >&2
+  local answer
+  read -r -p "请选择 [1]: " answer
+  case "${answer:-1}" in
+    1|host) NETWORK=host ;;
+    2|bridge) NETWORK=bridge ;;
+    *) echo "无效选择: $answer" >&2; exit 2 ;;
+  esac
+}
+
+if [ -z "$NETWORK" ]; then
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    ask_network
+  else
+    NETWORK=host
+  fi
+fi
+
+resolve IMAGE "镜像" "$DEFAULT_IMAGE"
+resolve NAME "容器名" "webstudio"
+resolve PORT "服务端口" "9409"
+resolve BIND "监听地址（0.0.0.0 允许局域网访问，127.0.0.1 仅本机）" "0.0.0.0"
+# 挂载方式：宿主机目录便于备份与迁移（推荐）；命名卷由 Docker 管理。
+if [ -z "$DATA_DIR" ] && [ "$INTERACTIVE" -eq 1 ]; then
+  echo "数据挂载方式：" >&2
+  echo "  1) 宿主机目录（推荐）：配置、账号与日志保存在指定目录，便于备份与迁移" >&2
+  echo "  2) 命名卷 webstudio-data：由 Docker 管理，无法直接查看文件" >&2
+  read -r -p "请选择 [1]: " answer
+  case "${answer:-1}" in
+    1|dir) ask DATA_DIR "宿主机目录" "$HOME/webstudio-data" ;;
+    2|volume) DATA_DIR="" ;;
+    *) echo "无效选择: $answer" >&2; exit 2 ;;
+  esac
+fi
+# 统一为绝对路径（~ 展开为主目录），Docker 要求挂载源为绝对路径。
+if [ -n "$DATA_DIR" ]; then
+  DATA_DIR="${DATA_DIR/#\~/$HOME}"
+  case "$DATA_DIR" in
+    /*) ;;
+    *) DATA_DIR="$PWD/$DATA_DIR" ;;
+  esac
+fi
+
+case "$NETWORK" in
+  host|bridge) ;;
+  *) echo "网络模式只能是 host 或 bridge，当前为: $NETWORK" >&2; exit 2 ;;
+esac
+if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+  echo "端口必须是 1-65535 之间的数字，当前为: $PORT" >&2
+  exit 2
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "缺少 docker 命令，请先安装 Docker" >&2
@@ -46,34 +140,113 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  echo "本地没有镜像 $IMAGE，请先执行 build/docker-build.sh" >&2
+  echo "本地没有镜像 ${IMAGE}，请先执行 build/docker-build.sh" >&2
   exit 1
 fi
 
-# 只删除同名容器（即本脚本之前启动的实例），数据卷保持不动。
+# 准备宿主机数据目录：创建目录，并确认容器用户（uid 10001）可以写入。
+# Linux 上 bind mount 不会修正属主，属主不对时容器无法写入配置；Docker Desktop 的文件共享会处理权限，无需修改。
+prepare_data_dir() {
+  mkdir -p "$DATA_DIR"
+  local owner
+  owner="$(stat -c %u "$DATA_DIR" 2>/dev/null || echo unknown)"
+  if [ "$owner" = "10001" ] || [ "$(uname -s)" = "Darwin" ]; then
+    return 0
+  fi
+  echo "提示：数据目录 $DATA_DIR 的属主是 uid ${owner}，容器用户 uid 10001 可能无法写入。" >&2
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    read -r -p "是否执行 sudo chown -R 10001:10001 ${DATA_DIR}？[Y/n]: " answer
+    case "${answer:-Y}" in
+      y|Y|yes|YES) sudo chown -R 10001:10001 "$DATA_DIR" ;;
+      *) echo "已跳过，之后请手动执行：sudo chown -R 10001:10001 $DATA_DIR" >&2 ;;
+    esac
+  else
+    echo "请执行：sudo chown -R 10001:10001 $DATA_DIR" >&2
+  fi
+}
+
+# 汇总设置并提示风险。
+echo
+echo "即将启动："
+echo "  镜像      $IMAGE"
+echo "  容器名    $NAME"
+if [ "$NETWORK" = host ]; then
+  echo "  网络模式  host（宿主机网络）"
+else
+  echo "  网络模式  bridge（端口映射 ${BIND}:${PORT} -> 容器 9409）"
+fi
+echo "  监听地址  ${BIND}:${PORT}"
+if [ -n "$DATA_DIR" ]; then
+  echo "  数据      宿主机目录 ${DATA_DIR}（挂载到 /data）"
+else
+  echo "  数据      命名卷 webstudio-data（挂载到 /data）"
+fi
+case "$(uname -s)" in
+  Darwin|MINGW*|MSYS*|CYGWIN*)
+    if [ "$NETWORK" = host ]; then
+      echo
+      echo "提示：macOS / Windows 的 Docker Desktop 需要在 Settings → Resources → Network 中开启 Enable host networking，host 模式才能被局域网访问。" >&2
+    fi
+    ;;
+esac
+if [ "$BIND" = "0.0.0.0" ]; then
+  echo
+  echo "提示：监听 0.0.0.0 时局域网设备可以访问本服务。首次启动的默认账号为 admin / admin，请尽快修改密码。" >&2
+fi
+
+if [ "$INTERACTIVE" -eq 1 ]; then
+  echo
+  read -r -p "确认启动？[Y/n]: " answer
+  case "${answer:-Y}" in
+    y|Y|yes|YES) ;;
+    *) echo "已取消"; exit 0 ;;
+  esac
+fi
+
+# 数据目录只在真正启动时创建与检查，dry-run 不改动宿主机。
+if [ -n "$DATA_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+  prepare_data_dir
+fi
+
+# 同名容器属于之前由本脚本启动的实例，删除后重建；数据卷与数据目录保持不动。
 if docker container inspect "$NAME" >/dev/null 2>&1; then
-  echo "删除旧容器 $NAME（数据卷不受影响）"
-  docker rm -f "$NAME" >/dev/null
+  if [ "$DRY_RUN" -eq 0 ]; then
+    echo "删除旧容器 ${NAME}（数据不受影响）"
+    docker rm -f "$NAME" >/dev/null
+  else
+    echo "（dry-run）将删除旧容器 $NAME"
+  fi
 fi
 
 args=(run -d --name "$NAME" --restart unless-stopped --init)
-if [ "$HOST_NETWORK" -eq 1 ]; then
-  args+=(--network host)
+if [ "$NETWORK" = host ]; then
+  # host 模式下端口由服务自己监听，通过环境变量告诉它监听哪个地址与端口。
+  args+=(--network host -e "WEBSTUDIO_ADDR=${BIND}:${PORT}")
 else
-  args+=(-p "${PORT}:9409")
+  args+=(-p "${BIND}:${PORT}:9409")
 fi
 if [ -n "$DATA_DIR" ]; then
-  mkdir -p "$DATA_DIR"
-  args+=(-v "$(cd "$DATA_DIR" && pwd):/data")
+  args+=(-v "$DATA_DIR:/data")
 else
   args+=(-v webstudio-data:/data)
 fi
 args+=("$IMAGE")
 
-docker "${args[@]}" >/dev/null
-if [ "$HOST_NETWORK" -eq 1 ]; then
-  echo "容器 $NAME 已启动（宿主机网络），访问：http://127.0.0.1:9409"
-else
-  echo "容器 $NAME 已启动，访问：http://127.0.0.1:${PORT}"
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '（dry-run）docker'
+  printf ' %q' "${args[@]}"
+  echo
+  exit 0
 fi
+
+docker "${args[@]}" >/dev/null
+sleep 2
+STATUS="$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo unknown)"
+echo
+echo "容器 $NAME 状态：$STATUS"
+echo "访问地址：http://127.0.0.1:${PORT}（局域网请使用本机 IP）"
 echo "查看日志：docker logs -f $NAME"
+if [ "$STATUS" != "running" ]; then
+  echo "容器未正常运行，请执行 docker logs $NAME 查看原因" >&2
+  exit 1
+fi
