@@ -6,6 +6,7 @@ import logs from './logs';
 import overview from './overview';
 import portforward from './portforward';
 import security from './security';
+import settings from './settings';
 import webservice from './webservice';
 import wol from './wol';
 
@@ -22,6 +23,7 @@ const en: Record<string, string> = {
   ...overview,
   ...portforward,
   ...security,
+  ...settings,
   ...webservice,
   ...wol,
 };

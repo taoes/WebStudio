@@ -208,11 +208,12 @@ pub struct RuleSpec {
 }
 
 impl Default for RuleSpec {
-    /// 新建规则的默认值：开启、监听 IPv4、不做 IP 过滤，其余关闭。端口需要调用方给出，默认 0 会被校验拒绝。
+    /// 新建规则的默认值：关闭（需用户手动开启，开启时才真正监听）、监听 IPv4、不做 IP 过滤，其余关闭。
+    /// 端口需要调用方给出，默认 0 会被校验拒绝。
     fn default() -> Self {
         Self {
             name: String::new(),
-            enabled: true,
+            enabled: false,
             mode: UiMode::Simple,
             listen_ipv4: true,
             listen_ipv6: false,

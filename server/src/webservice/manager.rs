@@ -262,15 +262,29 @@ impl WebServiceManager {
     }
 
     /// 启用或停用规则。停用时释放端口，启用时重新监听。
+    ///
+    /// 开启时先尝试监听，只有监听成功才保存“开启”状态。失败时回滚为停止、不写入配置，
+    /// 并返回 [`WebServiceError::StartFailed`]，使界面开关保持关闭，而不是停留在一个并未真正运行的“开启”状态。
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<RuleView, WebServiceError> {
         let mut inner = self.lock();
         let index = position(&inner, id)?;
         let mut records = records_of(&inner);
         records[index].spec.enabled = enabled;
-        store::save(&self.store, &records)?;
         let entry = &mut inner.entries[index];
         entry.record.spec.enabled = enabled;
         apply(entry);
+        if enabled && entry.status == RuleStatus::Error {
+            let reason = entry.error.clone();
+            entry.record.spec.enabled = false;
+            apply(entry);
+            return Err(WebServiceError::StartFailed(reason));
+        }
+        if let Err(err) = store::save(&self.store, &records) {
+            // 保存失败时回到修改前的状态，避免运行状态与配置文件不一致。
+            entry.record.spec.enabled = !enabled;
+            apply(entry);
+            return Err(err.into());
+        }
         Ok(entry.view())
     }
 
@@ -517,9 +531,10 @@ mod tests {
         }
     }
 
-    /// 构造一条只监听本机 IPv4 的规则，便于在测试环境中运行。
+    /// 构造一条只监听本机 IPv4 的规则，便于在测试环境中运行。规则默认关闭，测试需要开启时显式设置 `enabled`。
     fn rule(port: u16, subs: Vec<SubRuleSpec>) -> RuleSpec {
         RuleSpec {
+            enabled: true,
             listen_ipv4: true,
             listen_ipv6: false,
             listen_addr: "127.0.0.1".to_string(),
@@ -641,6 +656,44 @@ mod tests {
             .await
             .expect("重新启用后应当可访问");
         assert_eq!(resp.status(), 200);
+    }
+
+    /// 开启失败（端口已被占用）时返回启动失败错误，开关保持关闭且配置中不记为开启；
+    /// 端口释放后再次开启成功，状态变为运行中并写入配置。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn 开启失败时开关保持关闭且不写入配置() {
+        let dir = TempDir::new("enable-fail");
+        let manager = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载配置");
+        let backend = spawn_backend().await;
+        // 先占用端口，使后续开启必然失败。
+        let blocker = StdListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("占用端口");
+        let port = blocker.local_addr().expect("读取端口").port();
+
+        // 新建规则默认关闭，且不监听。
+        let mut spec = rule(port, vec![sub("app.test.local", backend)]);
+        spec.enabled = false;
+        let view = manager.create(spec).expect("新建规则");
+        assert!(!view.spec.enabled);
+        assert_eq!(view.status, RuleStatus::Stopped);
+
+        // 端口被占用时开启失败：返回启动失败，列表中仍为关闭。
+        let err = manager.set_enabled(&view.id, true).expect_err("端口被占用时开启应当失败");
+        assert!(matches!(err, WebServiceError::StartFailed(_)), "错误: {err:?}");
+        let listed = manager.list();
+        assert!(!listed[0].spec.enabled);
+        assert_eq!(listed[0].status, RuleStatus::Stopped);
+        // 配置文件中也不应记为开启。
+        let reloaded = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("重新加载配置");
+        assert!(!reloaded.list()[0].spec.enabled);
+
+        // 释放端口后再次开启成功：状态运行中，并写入配置。
+        drop(blocker);
+        assert!(wait_port_free(port), "释放端口后应当可以重新绑定");
+        let view = manager.set_enabled(&view.id, true).expect("端口空闲时开启应当成功");
+        assert!(view.spec.enabled);
+        assert_eq!(view.status, RuleStatus::Running);
+        let reloaded = WebServiceManager::load(ConfigStore::new(&dir.0)).expect("重新加载配置");
+        assert!(reloaded.list()[0].spec.enabled);
     }
 
     #[tokio::test(flavor = "multi_thread")]

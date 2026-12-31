@@ -159,11 +159,15 @@ impl From<IpAccessError> for ApiError {
 }
 
 impl From<WebServiceError> for ApiError {
-    /// 把 Web 服务错误映射为 HTTP 状态码：参数不合法为 400，规则不存在为 404，其余为 500。
+    /// 把 Web 服务错误映射为 HTTP 状态码：参数不合法为 400，规则不存在为 404，开启时监听失败为 409，其余为 500。
     fn from(err: WebServiceError) -> Self {
         match err {
             WebServiceError::Invalid(msg) => Self::new(StatusCode::BAD_REQUEST, msg),
             WebServiceError::NotFound(id) => Self::new(StatusCode::NOT_FOUND, format!("规则不存在: {id}")),
+            // 监听失败是当前状态与请求冲突（如端口被占用），消息面向用户，故返回 409 并保留说明。
+            WebServiceError::StartFailed(reason) => {
+                Self::new(StatusCode::CONFLICT, format!("启动失败：{reason}"))
+            }
             other => {
                 tracing::error!(error = %other, "Web 服务内部错误");
                 Self::internal()

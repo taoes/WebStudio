@@ -198,10 +198,13 @@ export const defaultSubRuleSpec: SubRuleSpec = {
   all_good: false,
 };
 
-/** 规则的默认值，新增弹窗以此为初始状态。 */
+/**
+ * 规则的默认值，新增弹窗以此为初始状态。
+ * 默认关闭：新建的服务列表不会自动监听端口，需用户手动开启；与服务端 RuleSpec 的默认值一致。
+ */
 export const defaultRuleSpec: RuleSpec = {
   name: '',
-  enabled: true,
+  enabled: false,
   mode: 'simple',
   listen_ipv4: false,
   listen_ipv6: true,
