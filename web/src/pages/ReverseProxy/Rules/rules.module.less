@@ -122,10 +122,17 @@
 
 /* ---------- 添加/编辑抽屉 ---------- */
 
-/* 抽屉表单的外层容器。container-type 让下方的容器查询以它的宽度为准（抽屉宽度随视口变化）。 */
+/* 抽屉内容区：超出高度时在抽屉内滚动，保证标题与底部按钮始终可见（与 DDNS 抽屉一致）。 */
+.drawer {
+  :global(.t-drawer__body) {
+    overflow-y: auto;
+  }
+}
+
+/* 抽屉内容区的容器。container-type 让下方的容器查询以它的宽度为准，抽屉宽度变化时布局随之调整。 */
 .formBody {
   container-type: inline-size;
-  padding-right: 8px;
+  padding-right: 4px;
 }
 
 /* 表单一行：左侧标签宽 120px，右侧控件撑满。 */
@@ -158,10 +165,12 @@
   color: var(--td-text-color-placeholder);
 }
 
-/* 容器较窄（如 33% 抽屉嵌套子规则）时标签改为放在控件上方，保证文本框有足够宽度。 */
+/* 抽屉较窄（如 33%）时标签改为放在控件上方，控件撑满整行；宽度足够时保持左侧标签的布局。
+ * 注意 .fieldRow 的 align-items 为 flex-start，纵向排列时需要显式 stretch，否则控件只有内容宽度。 */
 @container (max-width: 560px) {
   .fieldRow {
     flex-direction: column;
+    align-items: stretch;
     margin-bottom: 12px;
   }
 
@@ -170,6 +179,10 @@
     padding: 0 0 6px;
     text-align: left;
     align-items: flex-start;
+  }
+
+  .fieldControl {
+    width: 100%;
   }
 }
 
@@ -186,17 +199,25 @@
   gap: 12px;
 }
 
-/* 带标题的分区，如 TCP 限速设置。 */
+/* 带标题的分组区块（与 DDNS 任务表单一致）：边框、标题行与标题右侧的操作按钮。 */
 .section {
   margin: 8px 0 16px;
-  padding: 12px;
+  padding: 16px;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--td-radius-medium);
 }
 
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
 .sectionTitle {
-  margin-bottom: 12px;
+  font-size: 14px;
   font-weight: 600;
+  color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -233,24 +254,13 @@
   color: var(--td-text-color-placeholder);
 }
 
-/* 子规则折叠面板的外边距与标题。 */
-.collapse {
-  margin-bottom: 12px;
-}
-
-.subHeader {
-  margin: 8px 0;
-  font-weight: 600;
-}
-
-.subActions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-
-.addSub {
-  margin: 8px 0 16px;
+/* 转发规则表格的单元格文字：超出列宽时省略，鼠标悬停可在表格中看到完整列宽内容。 */
+.ellipsisCell {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 子规则中的“安全设置”分组框。 */
