@@ -1,0 +1,58 @@
+# 在 GitHub 上构建 Linux x86_64 发布包。
+#
+# 运行方式：
+#   - 在 Actions 页面手动触发（workflow_dispatch）；
+#   - 推送 v* 标签（如 v0.1.0）时自动触发。
+#
+# 使用 ubuntu-22.04（glibc 2.35）作为构建机，产物能在 glibc >= 2.35 的 Linux 上运行，覆盖面比 ubuntu-latest 更广。
+# 构建复用仓库里的 build/package.sh，前端在前一步单独构建，因此加 --skip-web。
+name: 构建 Linux 产物
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 构建前端
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 安装 cmake（aws-lc-sys 编译需要）
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake
+
+      - name: 缓存 Cargo 依赖
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: 打包（测试 + release 编译 + 生成 tar.gz）
+        run: build/package.sh --skip-web
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: webstudio-linux-x86_64
+          path: build/output/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
