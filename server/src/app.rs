@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use axum::Router;
+use axum::http::{HeaderValue, Method, header};
 use axum::middleware;
 use axum::routing::{any, delete, get, post, put};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
@@ -16,7 +18,9 @@ use crate::api::{self, AppState};
 /// - 其他未知 `/api/*` 返回 JSON 404。
 /// - 其余路径由 `web_dir` 下的前端构建产物提供；找不到文件时回退到 `index.html`，
 ///   以支持前端 history 路由刷新。
-pub fn build_router(web_dir: &Path, state: AppState) -> Router {
+/// - `cors_origins` 为允许跨域访问的前端来源（见 `WEBSTUDIO_CORS_ORIGINS`）。生产环境前端与后端同源时
+///   浏览器不会发起跨域请求，此处的配置只影响开发环境直连后端的场景。
+pub fn build_router(web_dir: &Path, state: AppState, cors_origins: &[String]) -> Router {
     // 访问控制中间件需要共享状态，在 state 被 with_state 消耗前克隆一份。
     let guard_state = state.clone();
     // 回退文件：SPA 入口。目录不存在时请求会得到 404，启动时由 main 打印提示。
@@ -121,6 +125,32 @@ pub fn build_router(web_dir: &Path, state: AppState) -> Router {
         // 访问控制最外层：被拒绝的来源连接接口与静态资源都得不到响应。
         .layer(middleware::from_fn_with_state(guard_state, api::ipaccess::access_guard))
         .layer(TraceLayer::new_for_http())
+        // 跨域层放在最外层：浏览器的预检请求（OPTIONS，不带令牌）由它直接应答，不进入访问控制与路由。
+        .layer(cors_layer(cors_origins))
+}
+
+/// 构建跨域层。
+///
+/// - 只放行 `origins` 中列出的来源，不使用通配 `*`：开启 `allow_credentials` 时通配来源会被浏览器拒绝，
+///   而且只放行明确的本机开发地址更安全。
+/// - 方法与请求头显式列出，不使用 `Any`，原因同上（带凭据时通配不生效）。
+/// - 不合法的来源（无法作为 HTTP 头值）会被跳过并记录警告，不会导致服务启动失败。
+fn cors_layer(origins: &[String]) -> CorsLayer {
+    let allowed: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| match HeaderValue::from_str(origin) {
+            Ok(value) => Some(value),
+            Err(err) => {
+                tracing::warn!(origin = %origin, error = %err, "忽略不合法的跨域来源");
+                None
+            }
+        })
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_credentials(true)
 }
 
 #[cfg(test)]
@@ -183,7 +213,7 @@ mod tests {
                 crate::webservice::WebServiceManager::load(ConfigStore::new(&dir.0)).expect("加载 Web 服务配置"),
             ),
         };
-        let app = build_router(&dir.0, state);
+        let app = build_router(&dir.0, state, &[]);
         (dir, app)
     }
 

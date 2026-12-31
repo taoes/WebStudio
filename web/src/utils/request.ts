@@ -10,11 +10,19 @@ const SUCCESS_RET = 0;
 const TIMEOUT = 10000;
 
 /**
+ * 后端接口基地址，取自环境变量 `VITE_API_BASE_URL`（见 web/.env 与 web/.env.development）。
+ * - 开发环境：指向 WebStudio 服务端，例如 `http://127.0.0.1:9409`，前端直接跨域请求后端；
+ * - 生产构建：为空，请求同源的 `/api/*`，由服务端托管前端时无需跨域。
+ * 末尾的 `/` 会被去掉，避免拼出 `//api/...`；所有接口路径本身仍以 `/api` 开头。
+ */
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+/**
  * 与后端通信的 axios 实例。
- * baseURL 为空，直接请求同源的 /api/*；开发环境由 vite.config.js 的 proxy 转发。
+ * baseURL 由 API_BASE_URL 决定：空字符串即同源，非空时直接访问该后端地址。
  */
 export const instance = axios.create({
-  baseURL: '',
+  baseURL: API_BASE_URL,
   timeout: TIMEOUT,
   withCredentials: true,
 });

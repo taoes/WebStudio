@@ -4,6 +4,9 @@
 //! - `WEBSTUDIO_WEB_DIR`：前端构建产物目录，默认指向仓库内 `web/dist`。
 //! - `WEBSTUDIO_CONFIG_DIR`：TOML 配置文件目录，默认为程序所在目录下的 `data/config`。
 //! - `WEBSTUDIO_LOG_DIR`：运行日志目录（如动态域名的同步日志），默认为程序所在目录下的 `data/log`。
+//! - `WEBSTUDIO_CORS_ORIGINS`：允许跨域访问 `/api` 的前端来源，逗号分隔；默认仅允许本机开发服务器
+//!   `http://localhost:3003` 与 `http://127.0.0.1:3003`。生产环境前端与后端同源，无需设置。
+//!
 //!
 //! 旧版本的默认配置目录是 `config/webstudio`。使用默认配置目录时，若新目录尚无配置而旧目录存在，
 //! 启动时会把旧配置复制过来（见 [`Config::legacy_config_dir`]），避免账号与规则被重置。
@@ -21,6 +24,11 @@ const ENV_WEB_DIR: &str = "WEBSTUDIO_WEB_DIR";
 const ENV_CONFIG_DIR: &str = "WEBSTUDIO_CONFIG_DIR";
 /// 运行日志目录环境变量名。
 const ENV_LOG_DIR: &str = "WEBSTUDIO_LOG_DIR";
+/// 允许跨域的前端来源环境变量名（逗号分隔的 Origin 列表）。
+const ENV_CORS_ORIGINS: &str = "WEBSTUDIO_CORS_ORIGINS";
+/// 缺省的允许跨域来源：Vite 开发服务器（端口 3003）的两种本机地址。
+/// 只放行本机来源：认证依赖 Bearer 令牌，放宽来源并不会泄露凭据，但仍不对任意站点开放。
+const DEFAULT_CORS_ORIGINS: &[&str] = &["http://localhost:3003", "http://127.0.0.1:3003"];
 /// 缺省监听地址：仅本机回环，默认不对外暴露。
 const DEFAULT_ADDR: &str = "127.0.0.1:9409";
 /// 缺省前端目录：编译期由 CARGO_MANIFEST_DIR 推导，即 `<仓库>/web/dist`。
@@ -65,6 +73,9 @@ pub struct Config {
     pub log_dir: PathBuf,
     /// 旧版本配置目录，仅在使用默认配置目录时存在，启动时用于迁移；显式指定配置目录时为 None。
     pub legacy_config_dir: Option<PathBuf>,
+    /// 允许跨域访问 `/api` 的前端来源（完整 Origin，如 `http://localhost:3003`）。
+    /// 来自 `WEBSTUDIO_CORS_ORIGINS`，未设置时为 [`DEFAULT_CORS_ORIGINS`]；列表为空时不启用跨域。
+    pub cors_origins: Vec<String>,
 }
 
 impl Config {
@@ -72,12 +83,15 @@ impl Config {
     ///
     /// 空白值视为未设置，回退到默认值；地址格式错误时直接失败，不静默回退。
     pub fn from_env() -> Result<Self> {
-        Self::from_values(
+        let mut cfg = Self::from_values(
             std::env::var(ENV_ADDR).ok().as_deref(),
             std::env::var(ENV_WEB_DIR).ok().as_deref(),
             std::env::var(ENV_CONFIG_DIR).ok().as_deref(),
             std::env::var(ENV_LOG_DIR).ok().as_deref(),
-        )
+        )?;
+        // 跨域来源单独解析：不影响 from_values 的签名，便于已有测试保持不变。
+        cfg.cors_origins = parse_cors_origins(std::env::var(ENV_CORS_ORIGINS).ok().as_deref());
+        Ok(cfg)
     }
 
     /// 根据给定的原始值构造配置，便于单元测试（不依赖进程环境）。
@@ -108,6 +122,7 @@ impl Config {
             config_dir,
             log_dir,
             legacy_config_dir,
+            cors_origins: parse_cors_origins(None),
         })
     }
 }
@@ -115,6 +130,33 @@ impl Config {
 /// 去掉首尾空白后若为空则返回 None，用于把空白环境变量视为未设置。
 fn non_blank(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// 解析 `WEBSTUDIO_CORS_ORIGINS`：按逗号切分，去掉首尾空白与空元素，并去重（保持原有顺序）。
+///
+/// 未设置或全部为空白时返回缺省的本机开发来源，这样直接执行 `npm run dev` 即可访问后端。
+/// 当前不提供关闭跨域的环境变量：生产环境前端与后端同源，本来就不需要跨域。
+fn parse_cors_origins(value: Option<&str>) -> Vec<String> {
+    let parsed: Vec<String> = match non_blank(value) {
+        Some(text) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_string)
+            .fold(Vec::new(), |mut acc, item| {
+                // 去重但保留第一次出现的顺序，避免重复项导致响应头重复。
+                if !acc.contains(&item) {
+                    acc.push(item);
+                }
+                acc
+            }),
+        None => Vec::new(),
+    };
+    if parsed.is_empty() {
+        DEFAULT_CORS_ORIGINS.iter().map(|origin| origin.to_string()).collect()
+    } else {
+        parsed
+    }
 }
 
 #[cfg(test)]
@@ -160,5 +202,26 @@ mod tests {
     fn 非法地址直接报错() {
         let err = Config::from_values(Some("not-an-addr"), None, None, None).unwrap_err();
         assert!(err.to_string().contains("WEBSTUDIO_ADDR"));
+    }
+
+    #[test]
+    fn 未设置跨域来源时使用本机开发地址() {
+        let origins = parse_cors_origins(None);
+        assert_eq!(origins, vec!["http://localhost:3003".to_string(), "http://127.0.0.1:3003".to_string()]);
+        // 全部为空白等同于未设置。
+        assert_eq!(parse_cors_origins(Some("  , ,  ")), origins);
+    }
+
+    #[test]
+    fn 跨域来源按逗号切分并去重() {
+        let origins = parse_cors_origins(Some(" https://a.example.com , https://b.example.com,https://a.example.com,, "));
+        assert_eq!(origins, vec!["https://a.example.com".to_string(), "https://b.example.com".to_string()]);
+    }
+
+    #[test]
+    fn 从环境变量读取的跨域来源可覆盖默认值() {
+        let mut cfg = Config::from_values(None, None, None, None).unwrap();
+        cfg.cors_origins = parse_cors_origins(Some("https://nas.example.com:9409"));
+        assert_eq!(cfg.cors_origins, vec!["https://nas.example.com:9409".to_string()]);
     }
 }
