@@ -142,7 +142,7 @@ async fn main() -> Result<()> {
         webservice,
     };
 
-    let app = app::build_router(&config.web_dir, state);
+    let app = app::build_router(&config.web_dir, state, &config.cors_origins);
     let listener = TcpListener::bind(config.addr)
         .await
         .with_context(|| format!("绑定监听地址失败: {}", config.addr))?;

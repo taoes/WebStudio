@@ -10,11 +10,15 @@ npm install
 npm run dev        # 开发服务器（端口 3003）
 ```
 
-开发服务器的 `/api` 默认转发到 lucky（`http://127.0.0.1:16601`）。要联调 WebStudio 服务端，指定转发目标：
+开发服务器不再代理 `/api`，前端直接请求后端地址，由环境变量 `VITE_API_BASE_URL` 决定（见 `.env.development`，默认 `http://127.0.0.1:9409`）：
 
 ```bash
-VITE_API_TARGET=http://127.0.0.1:9409 npm run dev
+# 后端不在默认地址时，临时指定（环境变量优先于 .env 文件）
+VITE_API_BASE_URL=http://127.0.0.1:9409 npm run dev
 ```
+
+- 后端需要允许开发页面的来源：服务端环境变量 `WEBSTUDIO_CORS_ORIGINS` 默认包含 `http://localhost:3003` 与 `http://127.0.0.1:3003`。开发端口不同时，请在启动服务端时把对应来源加入该变量（逗号分隔）。
+- 生产构建的 `VITE_API_BASE_URL` 为空，接口与页面同源，由服务端托管前端，无需跨域。
 
 ## 构建
 

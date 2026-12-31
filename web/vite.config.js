@@ -7,7 +7,7 @@ const CWD = process.cwd();
 
 export default (params) => {
   const { mode } = params;
-  const { VITE_BASE_URL, VITE_API_TARGET } = loadEnv(mode, CWD);
+  const { VITE_BASE_URL } = loadEnv(mode, CWD);
 
   return {
     base: VITE_BASE_URL,
@@ -48,19 +48,11 @@ export default (params) => {
       cssCodeSplit: false,
     },
 
+    // 注意：开发服务器不再代理 /api。前端通过 VITE_API_BASE_URL 直接请求后端（见 src/utils/request.ts），
+    // 后端需要允许该开发地址的跨域请求，参见 server 的 WEBSTUDIO_CORS_ORIGINS。
     server: {
       host: '0.0.0.0',
       port: 3003,
-      proxy: {
-        '/api': {
-          // 开发环境下的接口转发目标。缺省为 lucky 管理后台（127.0.0.1:16601）；
-          // 联调 WebStudio 服务端时可设置环境变量，例如：
-          //   VITE_API_TARGET=http://127.0.0.1:9409 npm run dev
-          // 更多请参考：https://vitejs.dev/config/#server-proxy
-          target: VITE_API_TARGET || 'http://127.0.0.1:16601',
-          changeOrigin: true,
-        },
-      },
     },
   };
 };

@@ -49,5 +49,7 @@ declare module 'tvision-color';
 declare interface ImportMeta {
   env: {
     MODE: 'development' | 'test' | 'release' | 'mock' | 'site';
+    /** 后端接口基地址（来自 .env / .env.development 的 VITE_API_BASE_URL），空字符串表示同源。 */
+    VITE_API_BASE_URL?: string;
   };
 }

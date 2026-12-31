@@ -20,6 +20,7 @@ cd ../server && cargo run
 | `WEBSTUDIO_WEB_DIR` | `../web/dist` | 前端构建产物目录 |
 | `WEBSTUDIO_CONFIG_DIR` | 程序所在目录下的 `data/config` | TOML 配置文件目录（`auth.toml`、`ddns.toml` 等） |
 | `WEBSTUDIO_LOG_DIR` | 程序所在目录下的 `data/log` | 运行日志目录（动态域名同步日志等，重启后仍保留） |
+| `WEBSTUDIO_CORS_ORIGINS` | `http://localhost:3003,http://127.0.0.1:3003` | 允许跨域访问 `/api` 的前端来源（逗号分隔）。开发时前端直连后端需要；生产环境前端与后端同源，无需设置 |
 | `RUST_LOG` | `webstudio_server=info,tower_http=info` | 日志级别 |
 
 `cargo run` 时程序位于 `target/debug/`，因此默认目录为 `target/debug/data/config/` 与 `target/debug/data/log/`。发布部署时把可执行文件与 `data/` 放在同一目录即可。
