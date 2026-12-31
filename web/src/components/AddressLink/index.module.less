@@ -1,0 +1,15 @@
+/* 地址展示：文字与复制、打开按钮同一行，文字过长时省略。 */
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.text {
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

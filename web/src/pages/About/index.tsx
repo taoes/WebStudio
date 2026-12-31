@@ -33,7 +33,7 @@ interface IFeatureItem {
 }
 
 /**
- * 关于页：项目价值、性能与架构、功能概览，以及 MIT 开源协议说明。
+ * 关于页：价值与目标、性能与架构、功能概览，以及 MIT 开源协议说明。
  *
  * 内容只陈述代码中已经实现的事实，不与其他项目做比较，也不给出未经实测的性能数字。
  * 版本号分两处读取：前端取自 web/package.json（经 global 模块注入的 version），
@@ -142,18 +142,18 @@ export default memo(() => {
         </div>
       </Card>
 
-      <Card bordered title={t('项目价值')}>
+      <Card bordered title={t('价值与目标')}>
+        <h3 className={Style.blockTitle}>{t('价值')}</h3>
         <p className={Style.paragraph}>
           {t(
-            '把端口转发、动态域名、文件服务、SSL 证书、IP 访问管理与网络唤醒等常用网络能力，集中到同一个 Web 管理界面中，无需在多个工具和配置文件之间来回切换。',
+            '把端口转发、动态域名、文件服务、SSL 证书、IP 访问管理与网络唤醒等常用网络能力集中到同一个后台，减少在多个工具之间来回切换的成本。',
           )}
         </p>
+
+        <h3 className={Style.blockTitle}>{t('目标')}</h3>
         <p className={Style.paragraph}>
-          {t(
-            '配置保存在统一的配置目录（默认 data/config），运行日志也可以直接在页面中查看，便于集中管理与排查问题。服务默认只监听本机回环地址，需要局域网访问时再通过环境变量 WEBSTUDIO_ADDR 调整。',
-          )}
+          {t('让网络服务的配置与管理都能在一个统一的管理后台中完成，做到简单、集中、可查看。')}
         </p>
-        <p className={Style.paragraph}>{t('管理界面支持中文与英文，并提供明亮、暗色与跟随系统三种主题。')}</p>
       </Card>
 
       <Card bordered title={t('性能与架构')}>

@@ -7,6 +7,13 @@ import LogDialog from './LogDialog';
 import RuleForm from './RuleForm';
 import Style from './rules.module.less';
 import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
+import AddressLink, { currentHost, httpUrl } from 'components/AddressLink';
+
+/** 监听地址是否为通配地址（空、0.0.0.0、::），通配时服务可通过任意本机地址访问。 */
+const isWildcardAddr = (addr: string): boolean => ['', '0.0.0.0', '::', '[::]'].includes(addr.trim());
+
+/** 监听端口文本中的第一个端口，如 "8080"、"8080,8081" 取 8080，"8000-8010" 取 8000。无法识别时返回空串。 */
+const firstPort = (ports: string): string => /\d+/.exec(ports)?.[0] ?? '';
 
 /** 列表自动刷新间隔，用于更新流量与连接数。 */
 const REFRESH_INTERVAL = 5000;
@@ -175,13 +182,35 @@ export default memo(() => {
             colKey: 'listen',
             title: t('监听'),
             width: 170,
-            cell: ({ row }) => `${row.listen_addr || t('所有地址')} : ${row.listen_ports}`,
+            cell: ({ row }) => {
+              const text = `${row.listen_addr || t('所有地址')} : ${row.listen_ports}`;
+              const port = firstPort(row.listen_ports);
+              // 通配监听地址的访问主机取当前管理页面的主机名，具体地址则使用监听地址本身。
+              const host = isWildcardAddr(row.listen_addr) ? currentHost() : row.listen_addr.trim();
+              return (
+                <AddressLink
+                  text={text}
+                  copyValue={port ? `${host}:${port}` : text}
+                  href={port ? httpUrl(host, port) : undefined}
+                />
+              );
+            },
           },
           {
             colKey: 'target',
             title: t('目标'),
             width: 180,
-            cell: ({ row }) => `${row.target_host} : ${row.target_port}`,
+            cell: ({ row }) => {
+              const host = row.target_host.trim();
+              const port = row.target_port.trim();
+              return (
+                <AddressLink
+                  text={`${row.target_host} : ${row.target_port}`}
+                  copyValue={host && port ? `${host}:${port}` : undefined}
+                  href={host && port ? httpUrl(host, port) : undefined}
+                />
+              );
+            },
           },
           {
             colKey: 'traffic',

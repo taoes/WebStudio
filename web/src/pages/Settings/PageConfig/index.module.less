@@ -1,13 +1,41 @@
-.settingTitle {
-  margin: 32px 0 24px 0;
-  color: var(--td-text-color-primary);
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 500;
+/* 界面设置卡片中的一行：左侧名称与说明，右侧控件；行间用细分隔线区分。 */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--td-component-stroke);
+
+  &:first-child {
+    padding-top: 0;
+  }
+
+  &:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
 }
 
-.settingSubTitle {
+.rowLabel {
+  min-width: 0;
+}
+
+.rowTitle {
   font-size: 14px;
-  line-height: 21px;
-  margin-bottom: 24px;
+  line-height: 22px;
+  color: var(--td-text-color-primary);
+}
+
+.rowHint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--td-text-color-secondary);
+}
+
+.rowControl {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
 }

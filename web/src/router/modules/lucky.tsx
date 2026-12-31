@@ -186,7 +186,7 @@ const luckyRoutes: IRouter[] = [
   {
     path: '/settings',
     Component: lazy(() => import('pages/Settings')),
-    meta: { title: '设置', Icon: SettingIcon },
+    meta: { title: '系统设置', Icon: SettingIcon },
   },
   {
     path: '/about',

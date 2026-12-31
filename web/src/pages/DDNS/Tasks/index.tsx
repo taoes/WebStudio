@@ -19,6 +19,7 @@ import Style from '../ddns.module.less';
 import LogDialog from './LogDialog';
 import TaskForm from './TaskForm';
 import { AddIcon, RefreshIcon } from 'tdesign-icons-react';
+import AddressLink, { httpUrl } from 'components/AddressLink';
 
 /** 列表自动刷新间隔，用于更新同步状态与时间。 */
 const REFRESH_INTERVAL = 5000;
@@ -333,7 +334,11 @@ export default memo(() => {
                       title: t('域名'),
                       cell: ({ row }) => (
                         <Space direction="vertical" size={2}>
-                          <span>{row.fqdn}</span>
+                          {/* 域名可复制，并可在新标签页以 http 打开；通配符域名无法直接访问。 */}
+                          <AddressLink
+                            text={row.fqdn}
+                            href={row.fqdn.includes('*') ? undefined : httpUrl(row.fqdn, 80)}
+                          />
                           {row.remark && <span className={Style.hintText}>{row.remark}</span>}
                         </Space>
                       ),

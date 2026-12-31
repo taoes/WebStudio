@@ -10,13 +10,13 @@ const dict: Record<string, string> = {
   '获取中…': 'Loading…',
   未知: 'Unknown',
 
-  项目价值: 'Project Value',
-  '把端口转发、动态域名、文件服务、SSL 证书、IP 访问管理与网络唤醒等常用网络能力，集中到同一个 Web 管理界面中，无需在多个工具和配置文件之间来回切换。':
-    'Port forwarding, dynamic DNS, file services, SSL certificate management, IP access control and Wake-on-LAN are gathered in one web console, so there is no need to switch between several tools and configuration files.',
-  '配置保存在统一的配置目录（默认 data/config），运行日志也可以直接在页面中查看，便于集中管理与排查问题。服务默认只监听本机回环地址，需要局域网访问时再通过环境变量 WEBSTUDIO_ADDR 调整。':
-    'Configuration is kept in one configuration directory (data/config by default), and program logs can be viewed directly in the page, which makes management and troubleshooting easier. The service listens only on the loopback address by default; adjust it with the WEBSTUDIO_ADDR environment variable when LAN access is needed.',
-  '管理界面支持中文与英文，并提供明亮、暗色与跟随系统三种主题。':
-    'The console supports Chinese and English, with light, dark and follow-system themes.',
+  '价值与目标': 'Value & Goal',
+  价值: 'Value',
+  目标: 'Goal',
+  '把端口转发、动态域名、文件服务、SSL 证书、IP 访问管理与网络唤醒等常用网络能力集中到同一个后台，减少在多个工具之间来回切换的成本。':
+    'Port forwarding, dynamic DNS, file services, SSL certificates, IP access control and Wake-on-LAN are brought together in one console, reducing the cost of switching between multiple tools.',
+  '让网络服务的配置与管理都能在一个统一的管理后台中完成，做到简单、集中、可查看。':
+    'Make the configuration and management of network services all doable in one unified console: simple, centralized and easy to review.',
 
   性能与架构: 'Performance & Architecture',
   '后端使用 Rust 编写，基于 Tokio 异步运行时与 Axum Web 框架；端口转发的 TCP、UDP 监听器各自以异步任务运行。':

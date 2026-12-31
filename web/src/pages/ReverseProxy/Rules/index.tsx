@@ -7,16 +7,18 @@ import { formatBytes } from 'pages/PortForward/format';
 import GroupDialog from './GroupDialog';
 import LogDialog from './LogDialog';
 import OrderDialog from './OrderDialog';
+import RouteTabs from './RouteTabs';
 import RuleForm from './RuleForm';
 import Style from './rules.module.less';
 
 /** 列表自动刷新间隔，用于更新流量与请求统计。 */
 const REFRESH_INTERVAL = 5000;
-/** 转发列中最多展示的前端域名数量，其余以“+N”提示。 */
-const MAX_DOMAIN_TAGS = 3;
+/** 分组列最多展示的分组标签数，其余以“+N”提示。 */
+const MAX_GROUP_TAGS = 2;
 
 /**
- * Web 服务（反向代理）规则列表页：展示监听、转发域名、运行状态与流量统计，
+ * Web 服务（反向代理）规则列表页：主表展示名称、监听、端口、协议、分组、域名数量、运行状态、请求数与流量。
+ * 域名与后端地址的明细放在行展开的页签中，每条子规则一个页签，可复制、在新标签页打开。
  * 并提供添加、编辑、启停、日志、删除、调整顺序与运行日志。
  * 列表每 5 秒自动刷新一次；操作成功后立即刷新。
  */
@@ -153,41 +155,52 @@ export default memo(() => {
           loading={loading}
           data={rules}
           empty={t('暂无规则，点击「添加 Web 服务规则」开始配置')}
+          expandedRow={(params) => <RouteTabs rule={params.row} />}
           columns={[
             {
-              colKey: 'listen',
-              title: t('监听 / 名称'),
-              width: 170,
+              colKey: 'name',
+              title: t('名称'),
+              width: 150,
               cell: ({ row }) => (
-                <div className={Style.listenCell}>
+                <div className={Style.nameLine}>
                   {row.ip_filter_mode !== 'disabled' && (
                     <Tooltip content={t('已启用 IP 过滤')}>
                       <LockOnIcon className={Style.lockIcon} />
                     </Tooltip>
                   )}
-                  <Space size={4}>
-                    {row.listen_ipv4 && (
-                      <Tag size='small' variant='light' theme='primary'>
-                        IPv4
-                      </Tag>
-                    )}
-                    {row.listen_ipv6 && (
-                      <Tag size='small' variant='light' theme='primary'>
-                        IPv6
-                      </Tag>
-                    )}
-                  </Space>
-                  <span>{`${row.listen_addr || t('所有地址')} ${row.listen_port}`}</span>
-                  {/* 规则名称并入监听列展示，减少列数，避免表格横向滚动。 */}
-                  {row.name && <span className={Style.hint}>{row.name}</span>}
+                  <span className={Style.ruleName}>{row.name || t('未命名规则')}</span>
                 </div>
               ),
             },
             {
+              colKey: 'listen',
+              title: t('监听'),
+              width: 120,
+              cell: ({ row }) => row.listen_addr || t('所有地址'),
+            },
+            {
+              colKey: 'port',
+              title: t('端口'),
+              width: 80,
+              cell: ({ row }) => <span className={Style.port}>{row.listen_port}</span>,
+            },
+            {
+              colKey: 'protocol',
+              title: t('协议'),
+              width: 96,
+              cell: ({ row }) => <ProtocolCell rule={row} />,
+            },
+            {
+              colKey: 'group',
+              title: t('分组'),
+              width: 120,
+              cell: ({ row }) => <GroupCell rule={row} />,
+            },
+            {
               colKey: 'domains',
-              title: t('前端地址'),
-              minWidth: 140,
-              cell: ({ row }) => <DomainCell rule={row} />,
+              title: t('域名'),
+              width: 130,
+              cell: ({ row }) => <DomainCountCell rule={row} />,
             },
             {
               colKey: 'status',
@@ -213,18 +226,28 @@ export default memo(() => {
               ),
             },
             {
+              colKey: 'requests',
+              title: t('请求数'),
+              width: 100,
+              cell: ({ row }) => (
+                <div className={Style.traffic}>
+                  <span>{row.stats.requests}</span>
+                  {row.stats.active > 0 && (
+                    <span className={Style.hint}>
+                      {t('处理中')} {row.stats.active}
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
               colKey: 'traffic',
               title: t('累计流量'),
               width: 130,
-              // 请求数与处理中数合并在流量列中展示，避免表格过宽而横向滚动、把开关挤到视野之外。
               cell: ({ row }) => (
                 <div className={Style.traffic}>
                   <span className={Style.up}>↑ {formatBytes(row.stats.upload_bytes)}</span>
                   <span className={Style.down}>↓ {formatBytes(row.stats.download_bytes)}</span>
-                  <span className={Style.hint}>
-                    {t('请求')} {row.stats.requests}
-                    {row.stats.active > 0 ? ` · ${t('处理中')} ${row.stats.active}` : ''}
-                  </span>
                 </div>
               ),
             },
@@ -291,35 +314,77 @@ const STATUS_VIEW: Record<RunStatus, { text: string; theme: 'success' | 'default
 };
 
 /**
- * 转发列：展示各启用子规则的前端域名（最多 3 个），并给出默认规则的去向。
- * 默认规则的后端为空时显示“未设置”，表示未匹配的域名会返回 404。
+ * 协议列：IPv4 与 IPv6 用不同颜色区分（IPv4 蓝色、IPv6 绿色）。两者都未开启时显示“—”。
  */
-function DomainCell({ rule }: { rule: RuleView }) {
-  const { t } = useI18n();
-  const domains = rule.sub_rules.filter((sub) => sub.enabled).flatMap((sub) => sub.frontend_addrs);
-  const shown = domains.slice(0, MAX_DOMAIN_TAGS);
-  const rest = domains.length - shown.length;
-  const defaultBackend = rule.default_rule.backend_addrs[0];
+function ProtocolCell({ rule }: { rule: RuleView }) {
+  if (!rule.listen_ipv4 && !rule.listen_ipv6) {
+    return <span className={Style.hint}>—</span>;
+  }
   return (
-    <div className={Style.domainCell}>
-      <Space size={4} breakLine>
-        {shown.map((domain) => (
-          <Tag key={domain} size='small' variant='light' theme='primary'>
-            {domain}
-          </Tag>
-        ))}
-        {rest > 0 && (
-          <Tag size='small' variant='light'>
-            +{rest}
-          </Tag>
-        )}
-        {domains.length === 0 && <span className={Style.hint}>{t('暂无子规则')}</span>}
-      </Space>
-      <div className={Style.defaultRoute}>
-        <span>{t('未匹配的域名')}</span>
-        <span className={Style.arrow}>→</span>
-        <span>{defaultBackend || t('未设置')}</span>
-      </div>
+    <Space size={4}>
+      {rule.listen_ipv4 && (
+        <Tag size='small' variant='light' theme='primary'>
+          IPv4
+        </Tag>
+      )}
+      {rule.listen_ipv6 && (
+        <Tag size='small' variant='light' theme='success'>
+          IPv6
+        </Tag>
+      )}
+    </Space>
+  );
+}
+
+/**
+ * 规则涉及的分组名（子规则与默认规则），去掉空白与重复，保持首次出现的顺序。
+ * 停用的子规则仍然引用分组，因此也计入。
+ */
+function ruleGroups(rule: RuleView): string[] {
+  const names = [...rule.sub_rules.map((sub) => sub.group), rule.default_rule.group].map((group) => group.trim());
+  return Array.from(new Set(names.filter((name) => name !== '')));
+}
+
+/** 分组列：列出规则涉及的分组，无分组时显示“未分组”。 */
+function GroupCell({ rule }: { rule: RuleView }) {
+  const { t } = useI18n();
+  const groups = ruleGroups(rule);
+  if (groups.length === 0) {
+    return <span className={Style.hint}>{t('未分组')}</span>;
+  }
+  const shown = groups.slice(0, MAX_GROUP_TAGS);
+  const rest = groups.length - shown.length;
+  return (
+    <Space size={4} breakLine>
+      {shown.map((group) => (
+        <Tag key={group} size='small' variant='outline'>
+          {group}
+        </Tag>
+      ))}
+      {rest > 0 && (
+        <Tag size='small' variant='light'>
+          +{rest}
+        </Tag>
+      )}
+    </Space>
+  );
+}
+
+/**
+ * 域名数量列：启用的子规则包含的前端域名总数，并附上子规则总条数。
+ * 具体域名与后端地址在展开的页签中查看。
+ */
+function DomainCountCell({ rule }: { rule: RuleView }) {
+  const { t } = useI18n();
+  const domainCount = rule.sub_rules
+    .filter((sub) => sub.enabled)
+    .reduce((count, sub) => count + sub.frontend_addrs.length, 0);
+  return (
+    <div className={Style.domainCount}>
+      <Tag size='small' variant='light' theme='primary'>
+        {t('{n} 个域名', { n: domainCount })}
+      </Tag>
+      <span className={Style.hint}>{t('{n} 条子规则', { n: rule.sub_rules.length })}</span>
     </div>
   );
 }

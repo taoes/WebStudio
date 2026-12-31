@@ -3,6 +3,14 @@
  */
 const dict: Record<string, string> = {
   '服务列表': 'Service List',
+  '{n} 个域名': '{n} domains',
+  '{n} 条子规则': '{n} sub-rules',
+  '子规则 {n}': 'Sub-rule {n}',
+  '暂无域名': 'No domains',
+  '暂无后端地址': 'No backend addresses',
+  '未匹配的域名会转发到以下后端，未设置时返回 404': 'Unmatched domains are forwarded to these backends; if none is set, a 404 is returned',
+  '停用': 'Disabled',
+  '未命名规则': 'Unnamed rule',
   '添加 Web 服务规则': 'Add Web Service Rule',
   '调整规则顺序': 'Reorder Rules',
   '运行日志': 'Runtime Logs',

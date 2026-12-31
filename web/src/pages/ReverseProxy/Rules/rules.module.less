@@ -23,35 +23,68 @@
   font-size: 12px;
 }
 
-/* 监听列：锁图标、协议标签与地址端口同一行。 */
-.listenCell {
+/* 名称列：锁图标与名称同一行，名称过长时省略。 */
+.nameLine {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.ruleName {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .lockIcon {
+  flex-shrink: 0;
   color: var(--td-warning-color);
 }
 
-/* 转发列：域名标签与默认规则去向两行。 */
-.domainCell {
+/* 域名数量列：数量标签与子规则数量说明。 */
+.domainCount {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+/* 展开详情（页签）：子规则的启停、分组、域名与后端地址。 */
+.tabsWrap {
+  padding: 4px 4px 8px;
+}
+
+.subDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   font-size: 12px;
 }
 
-.defaultRoute {
+.metaRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+}
+
+.sectionTitle {
   color: var(--td-text-color-secondary);
 }
 
-.arrow {
-  color: var(--td-text-color-placeholder);
+.addrList {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 /* 流量单元格：上行、下行各占一行，数字等宽对齐。 */
@@ -274,4 +307,9 @@
 .securityTitle {
   margin-bottom: 12px;
   font-weight: 600;
+}
+
+/* 端口号：等宽数字，便于对齐。 */
+.port {
+  font-variant-numeric: tabular-nums;
 }

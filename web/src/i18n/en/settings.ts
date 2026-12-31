@@ -3,7 +3,11 @@
  * “系统管理员”是默认管理员账号 admin 的显示名称，顶栏用户名与设置页共用此译文。
  */
 const dict: Record<string, string> = {
+  界面设置: 'Interface',
   界面语言: 'Interface Language',
+  侧边导航: 'Side Navigation',
+  顶部导航: 'Top Navigation',
+  混合导航: 'Mixed Navigation',
   语言: 'Language',
   '切换后立即生效，并记住本次选择。': 'Takes effect immediately and your choice is remembered.',
   系统管理员: 'Admin',
