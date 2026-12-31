@@ -1,6 +1,5 @@
 //! 路由装配：把 `/api` 接口与前端 SPA 静态资源组合成一个 Router。
 
-use std::path::Path;
 
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
@@ -8,6 +7,8 @@ use axum::middleware;
 use axum::routing::{any, delete, get, post, put};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
+
+use crate::web_assets::WebSource;
 use tower_http::trace::TraceLayer;
 
 use crate::api::{self, AppState};
@@ -16,17 +17,24 @@ use crate::api::{self, AppState};
 ///
 /// - `/api/health` 无需登录；`/api/auth/*` 为登录、登出与当前用户接口。
 /// - 其他未知 `/api/*` 返回 JSON 404。
-/// - 其余路径由 `web_dir` 下的前端构建产物提供；找不到文件时回退到 `index.html`，
+/// - 其余路径由 `web` 指定的前端资源提供（磁盘目录或编译进二进制的资源）；找不到文件时回退到 `index.html`，
 ///   以支持前端 history 路由刷新。
 /// - `cors_origins` 为允许跨域访问的前端来源（见 `WEBSTUDIO_CORS_ORIGINS`）。生产环境前端与后端同源时
 ///   浏览器不会发起跨域请求，此处的配置只影响开发环境直连后端的场景。
-pub fn build_router(web_dir: &Path, state: AppState, cors_origins: &[String]) -> Router {
+pub fn build_router(web: WebSource, state: AppState, cors_origins: &[String]) -> Router {
     // 访问控制中间件需要共享状态，在 state 被 with_state 消耗前克隆一份。
     let guard_state = state.clone();
-    // 回退文件：SPA 入口。目录不存在时请求会得到 404，启动时由 main 打印提示。
-    let index = ServeFile::new(web_dir.join("index.html"));
-    // 注意用 fallback 而不是 not_found_service：SPA 回退需要保持 200 状态码。
-    let static_files = ServeDir::new(web_dir).fallback(index);
+    // 前端资源两种来源：磁盘目录用 ServeDir；内嵌资源用 web_assets::serve，二者的 SPA 回退语义保持一致。
+    let static_files: Router = match web {
+        WebSource::Dir(dir) => {
+            // 回退文件：SPA 入口。目录不存在时请求会得到 404，启动时由 main 打印提示。
+            let index = ServeFile::new(dir.join("index.html"));
+            // 注意用 fallback 而不是 not_found_service：SPA 回退需要保持 200 状态码。
+            Router::new().fallback_service(ServeDir::new(dir).fallback(index))
+        }
+        #[cfg(feature = "embed-web")]
+        WebSource::Embedded => Router::new().fallback(crate::web_assets::serve),
+    };
 
     Router::new()
         .route("/api/health", get(api::health))
@@ -238,7 +246,7 @@ mod tests {
                 crate::webterminal::WebTerminalManager::load(ConfigStore::new(&dir.0)).expect("加载 Web 终端配置"),
             ),
         };
-        let app = build_router(&dir.0, state, &[]);
+        let app = build_router(WebSource::Dir(dir.0.clone()), state, &[]);
         (dir, app)
     }
 

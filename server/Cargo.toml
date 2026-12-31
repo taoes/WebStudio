@@ -40,5 +40,11 @@ x509-parser = { version = "0.18", default-features = false }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 russh = "0.67"
 portable-pty = "0.9"
+# 前端资源内嵌（仅 embed-web 特性启用时编译进二进制）。
+rust-embed = { version = "8", optional = true, features = ["mime-guess"] }
+
+[features]
+# 把 web/dist 编译进二进制，用于发布包；默认关闭，开发构建仍从磁盘读取前端产物。
+embed-web = ["dep:rust-embed"]
 
 [dev-dependencies]

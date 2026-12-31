@@ -19,3 +19,6 @@ data/
 
 # 临时与日志文件
 *.log
+
+# 打包脚本（build/package.sh）的输出目录，包含发布压缩包与解压目录
+/build/output/

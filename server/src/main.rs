@@ -16,6 +16,7 @@ mod wol;
 // Web 服务（反向代理）：按端口与 Host 把 HTTP 请求转发到后端，参考 lucky 的反向代理。
 mod webservice;
 // Web 终端：在浏览器里打开本机 shell、SSH 或 Telnet 终端，参考 lucky 的 Web 终端。
+mod web_assets;
 mod webterminal;
 // 配置模块是服务内部复用的 Rust 底层 API。其中部分接口（如整段读取、部分错误变体）
 // 目前没有调用方，因此允许未使用的代码；全部接入后移除该属性。
@@ -67,7 +68,12 @@ async fn main() -> Result<()> {
     );
 
     // 前端产物缺失不致命：接口仍可用，但页面会 404，因此只给出警告。
-    if !config.web_dir.join("index.html").is_file() {
+    // 内嵌资源缺失说明发布包不完整，提示重新打包；磁盘目录缺失则提示先构建前端。
+    if config.web_embedded {
+        if !web_assets::has_index() {
+            tracing::warn!("内嵌的前端资源缺少 index.html，页面将不可用，请使用 build/ 下的脚本重新打包");
+        }
+    } else if !config.web_dir.join("index.html").is_file() {
         tracing::warn!(
             dir = %config.web_dir.display(),
             "未找到前端产物 index.html，请先在 web/ 下执行 npm run build"
@@ -158,12 +164,19 @@ async fn main() -> Result<()> {
         webterminal,
     };
 
-    let app = app::build_router(&config.web_dir, state, &config.cors_origins);
+    // 前端来源：内嵌资源或磁盘目录，见 web_assets::select。
+    let web = web_assets::select(config.web_embedded, &config.web_dir);
+    let app = app::build_router(web, state, &config.cors_origins);
     let listener = TcpListener::bind(config.addr)
         .await
         .with_context(|| format!("绑定监听地址失败: {}", config.addr))?;
 
-    tracing::info!(addr = %config.addr, web_dir = %config.web_dir.display(), "WebStudio 后端已启动");
+    tracing::info!(
+        addr = %config.addr,
+        web_dir = %config.web_dir.display(),
+        web_embedded = config.web_embedded,
+        "WebStudio 后端已启动"
+    );
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown_signal())
         .await

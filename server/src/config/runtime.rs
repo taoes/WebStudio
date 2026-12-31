@@ -1,7 +1,8 @@
 //! 运行配置：从环境变量读取，缺省时使用安全默认值。
 //!
 //! - `WEBSTUDIO_ADDR`：监听地址，默认 `127.0.0.1:9409`（只监听本机，避免误暴露到外网）。
-//! - `WEBSTUDIO_WEB_DIR`：前端构建产物目录，默认指向仓库内 `web/dist`。
+//! - `WEBSTUDIO_WEB_DIR`：前端构建产物目录。未设置时：启用 `embed-web` 特性编译的程序使用编译进二进制的前端，
+//!   否则指向仓库内 `web/dist`。设置后始终从该目录读取。
 //! - `WEBSTUDIO_CONFIG_DIR`：TOML 配置文件目录，默认为程序所在目录下的 `data/config`。
 //! - `WEBSTUDIO_LOG_DIR`：运行日志目录（如动态域名的同步日志），默认为程序所在目录下的 `data/log`。
 //! - `WEBSTUDIO_CORS_ORIGINS`：允许跨域访问 `/api` 的前端来源，逗号分隔；默认仅允许本机开发服务器
@@ -65,8 +66,11 @@ fn legacy_config_dir() -> Result<PathBuf> {
 pub struct Config {
     /// 服务监听地址。
     pub addr: SocketAddr,
-    /// 前端构建产物目录，用于托管 SPA 静态资源。
+    /// 前端构建产物目录，用于托管 SPA 静态资源。仅在 `web_embedded` 为 false 时使用。
     pub web_dir: PathBuf,
+    /// 是否使用编译进二进制的前端资源。仅当启用 `embed-web` 特性且未设置 `WEBSTUDIO_WEB_DIR` 时为 true；
+    /// 显式指定目录时始终从磁盘读取，便于替换前端而无需重新编译。
+    pub web_embedded: bool,
     /// TOML 配置文件所在目录，由 `config::ConfigStore` 读写。
     pub config_dir: PathBuf,
     /// 运行日志目录，同步日志等按模块分子目录保存。
@@ -74,7 +78,7 @@ pub struct Config {
     /// 旧版本配置目录，仅在使用默认配置目录时存在，启动时用于迁移；显式指定配置目录时为 None。
     pub legacy_config_dir: Option<PathBuf>,
     /// 允许跨域访问 `/api` 的前端来源（完整 Origin，如 `http://localhost:3003`）。
-    /// 来自 `WEBSTUDIO_CORS_ORIGINS`，未设置时为 [`DEFAULT_CORS_ORIGINS`]；列表为空时不启用跨域。
+    /// 来自 `WEBSTUDIO_CORS_ORIGINS`；未设置、空白或只含空项时使用 [`DEFAULT_CORS_ORIGINS`]，因此列表不会为空。
     pub cors_origins: Vec<String>,
 }
 
@@ -105,6 +109,8 @@ impl Config {
         let addr = addr_text
             .parse::<SocketAddr>()
             .with_context(|| format!("{ENV_ADDR} 不是合法的监听地址: {addr_text}"))?;
+        // 先判断是否显式指定了目录：未指定且编译时启用了 embed-web，则使用内嵌资源。
+        let web_embedded = cfg!(feature = "embed-web") && non_blank(web_dir).is_none();
         let web_dir = non_blank(web_dir)
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_WEB_DIR));
@@ -119,6 +125,7 @@ impl Config {
         Ok(Self {
             addr,
             web_dir,
+            web_embedded,
             config_dir,
             log_dir,
             legacy_config_dir,

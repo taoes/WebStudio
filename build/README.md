@@ -1,0 +1,89 @@
+# WebStudio 打包与运行说明
+
+本目录包含自动打包脚本 `package.sh`，以及本说明文档。脚本会先构建前端，再把前端产物（`web/dist`）编译进 Rust 服务端，最终生成**单个可执行文件**的发布包，分发时只需复制这一个程序即可运行。
+
+## 一、打包
+
+在仓库中执行：
+
+```bash
+build/package.sh
+```
+
+脚本依次完成以下步骤，任何一步失败都会立即退出：
+
+1. **构建前端**：在 `web/` 下执行 `npm run build`（首次或缺少 `node_modules` 时先执行 `npm ci`，按 `package-lock.json` 精确安装依赖）。
+2. **运行服务端测试**：`cargo test --features embed-web`。
+3. **编译服务端**：`cargo build --release --features embed-web`，`web/dist` 被内嵌进二进制。
+4. **生成发布包**：输出到 `build/output/`，包括解压目录和压缩包。
+
+发布包命名格式为 `webstudio-<版本>-<系统>-<架构>.tar.gz`，例如 `webstudio-0.1.0-darwin-arm64.tar.gz`。版本号取自 `server/Cargo.toml`。
+
+### 打包参数
+
+| 参数 | 作用 |
+| --- | --- |
+| `--skip-web` | 不重新构建前端，直接使用已有的 `web/dist`。要求 `web/dist/index.html` 存在，否则退出。 |
+| `--skip-tests` | 跳过服务端测试，加快打包速度。正式发布前建议保留测试。 |
+| `-h`, `--help` | 显示脚本用法。 |
+
+### 依赖
+
+- `node` 与 `npm`：构建前端（使用 `--skip-web` 时不需要）。
+- `cargo`：Rust 工具链，编译服务端。
+- `tar`：生成压缩包。
+
+脚本面向 macOS 与 Linux，Windows 请在 WSL 或 Git Bash 中运行。
+
+### 注意事项
+
+- 内嵌的前端资源在**编译时**写入二进制。修改前端代码后，需要重新运行 `build/package.sh`，已发布的程序不会自动更新页面。
+- 开发时不需要打包：直接启动后端即可，前端从 `web/dist` 磁盘目录读取（见下文 `WEBSTUDIO_WEB_DIR`）。
+
+## 二、运行
+
+解压发布包后，直接运行服务端：
+
+```bash
+tar -xzf webstudio-0.1.0-darwin-arm64.tar.gz
+cd webstudio-0.1.0-darwin-arm64
+./webstudio-server
+```
+
+默认监听 `http://127.0.0.1:9409`，只允许本机访问。需要局域网访问时，通过环境变量修改监听地址：
+
+```bash
+WEBSTUDIO_ADDR=0.0.0.0:9409 ./webstudio-server
+```
+
+监听到非本机地址后，请先在程序内配置好访问控制（IP 访问规则），再对外开放。
+
+## 三、环境变量
+
+所有变量都是可选的。未设置或只包含空白时，使用下表中的默认值。
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `WEBSTUDIO_ADDR` | `127.0.0.1:9409` | HTTP 服务的监听地址，格式为 `IP:端口`。默认只监听本机回环地址；设为 `0.0.0.0:端口` 时接受所有网卡的连接。地址格式错误时程序直接启动失败。 |
+| `WEBSTUDIO_WEB_DIR` | 未设置 | 前端资源来源。**未设置**时：发布包使用内嵌的前端；开发构建（未启用 `embed-web`）使用仓库内的 `web/dist`。**设置为目录**时：始终从该目录读取前端，目录中必须包含 `index.html`。可以用它替换前端而无需重新编译。 |
+| `WEBSTUDIO_CONFIG_DIR` | 程序所在目录下的 `data/config` | 配置文件（TOML 格式）的保存目录，包含账号、密码哈希、JWT 密钥与各模块规则。**请勿泄露或提交到代码仓库**。显式设置时不会从旧版配置目录迁移。 |
+| `WEBSTUDIO_LOG_DIR` | 程序所在目录下的 `data/log` | 运行日志目录，如动态域名的同步日志等，按模块分子目录保存。 |
+| `WEBSTUDIO_CORS_ORIGINS` | `http://localhost:3003,http://127.0.0.1:3003` | 允许跨域访问 `/api` 的前端来源（完整的 Origin，含协议与端口），多个用英文逗号分隔。生产环境前端与后端同源，无需设置；仅在前端开发服务器直连后端时才需要。 |
+| `RUST_LOG` | `webstudio_server=info,tower_http=info` | 日志级别过滤，使用标准的 `tracing` 过滤语法。例如 `RUST_LOG=webstudio_server=debug` 可以查看更详细的日志。 |
+
+### 配置目录与旧版本迁移
+
+使用默认配置目录时，如果程序所在目录下存在旧版本的 `config/webstudio`，而新目录 `data/config` 尚无配置，程序启动时会把旧配置复制到新目录，避免账号与规则被重置。显式设置 `WEBSTUDIO_CONFIG_DIR` 后不做此迁移。
+
+### 示例
+
+```bash
+# 局域网访问，并把配置和日志放到指定目录
+WEBSTUDIO_ADDR=0.0.0.0:9409 \
+WEBSTUDIO_CONFIG_DIR=/var/lib/webstudio/config \
+WEBSTUDIO_LOG_DIR=/var/log/webstudio \
+./webstudio-server
+
+# 使用磁盘上的前端目录（例如替换为自定义页面）
+WEBSTUDIO_WEB_DIR=/opt/webstudio/dist ./webstudio-server
+```
