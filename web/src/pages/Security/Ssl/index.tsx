@@ -1,6 +1,16 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, DialogPlugin, MessagePlugin, Space, Table, Tag, Tooltip } from 'tdesign-react';
-import { AcmeCa, deleteCert, listCerts, renewCert, SslCert, SslSource, SslStatus } from 'services/ssl';
+import {
+  AcmeCa,
+  deleteCert,
+  exportCert,
+  exportFileName,
+  listCerts,
+  renewCert,
+  SslCert,
+  SslSource,
+  SslStatus,
+} from 'services/ssl';
 import { useI18n } from 'i18n';
 import CertForm from './CertForm';
 
@@ -120,6 +130,26 @@ export default memo(() => {
       await load();
     } catch (err) {
       MessagePlugin.error(err instanceof Error ? err.message : t('重新申请失败'));
+    }
+  };
+
+  /**
+   * 导出证书包并触发浏览器下载。
+   * 失败时提示接口返回的原因（如仍在申请中）；object URL 延迟释放，避免部分浏览器下载失败。
+   */
+  const handleExport = async (cert: SslCert) => {
+    try {
+      const blob = await exportCert(cert.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = exportFileName(cert);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (err) {
+      MessagePlugin.error(err instanceof Error ? err.message : t('导出失败'));
     }
   };
 
@@ -291,9 +321,20 @@ export default memo(() => {
             {
               colKey: 'operation',
               title: t('操作'),
-              width: 140,
+              width: 210,
               cell: ({ row }) => (
                 <Space size={4}>
+                  {row.status === 'ready' ? (
+                    <Button size='small' variant='text' theme='primary' onClick={() => handleExport(row)}>
+                      {t('导出')}
+                    </Button>
+                  ) : (
+                    <Tooltip content={t('只有状态为“已就绪”的证书可以导出')}>
+                      <Button size='small' variant='text' disabled>
+                        {t('导出')}
+                      </Button>
+                    </Tooltip>
+                  )}
                   {row.source === 'acme' && row.status !== 'issuing' && (
                     <Button size='small' variant='text' theme='primary' onClick={() => handleRenew(row)}>
                       {t('重新申请')}
